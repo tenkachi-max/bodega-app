@@ -159,7 +159,7 @@ def setup():
         "certificateType": "DISTRIBUTION", "csrContent": csr_text}}})["data"]
     state = {"certificate": cert["id"], "profiles": []}
     json.dump(state, open(STATE, "w"))
-    print("Certificado de distribución creado:", cert["attributes"].get("name"), cert["attributes"].get("expirationDate"))
+    print("Certificado de distribución creado (vence", str(cert["attributes"].get("expirationDate"))[:10] + ")")
 
     cer = os.path.join(work, "cert.cer")
     open(cer, "wb").write(base64.b64decode(cert["attributes"]["certificateContent"]))
