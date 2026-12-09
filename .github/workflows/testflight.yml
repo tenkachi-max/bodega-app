@@ -1,0 +1,142 @@
+name: Subir a TestFlight
+
+# Compila Bodega 3D firmada con tu cuenta de desarrollador de Apple y la sube a TestFlight.
+# Necesita estos secretos del repositorio (Settings → Secrets and variables → Actions),
+# los mismos valores que en el repo Aura:
+#   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (clave de App Store Connect con rol Admin)
+#   APPLE_TEAM_ID (ID de equipo de la cuenta de desarrollador)
+# Variable opcional: IOS_BUNDLE_ID (por defecto cl.bodega3d.app).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/testflight.yml
+      - Bodega/**
+      - Bodega.xcodeproj/**
+      - Config/**
+      - scripts/asc_signing.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+jobs:
+  testflight:
+    name: Firmar y subir a TestFlight
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID || 'cl.bodega3d.app' }}
+    steps:
+      - name: ¿Están las claves de Apple?
+        id: check
+        run: |
+          if [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || [ -z "$ASC_KEY_P8" ] || [ -z "$TEAM_ID" ]; then
+            echo "Faltan los secretos de Apple: no se sube a TestFlight (es normal hasta configurarlos)."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Descargar el código
+        if: steps.check.outputs.ok == 'true'
+        uses: actions/checkout@v5
+
+      - name: Elegir el Xcode más nuevo (Apple exige Xcode 26 o más para subir)
+        if: steps.check.outputs.ok == 'true'
+        run: |
+          echo "Xcode instalados:"; ls -d /Applications/Xcode*.app
+          x=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)
+          echo "DEVELOPER_DIR=$x/Contents/Developer" >> "$GITHUB_ENV"
+          echo "Usando $x"
+          DEVELOPER_DIR="$x/Contents/Developer" xcodebuild -version
+          major=$(DEVELOPER_DIR="$x/Contents/Developer" xcodebuild -version | head -1 | sed 's/[^0-9]*\([0-9]*\).*/\1/')
+          if [ "$major" -lt 26 ]; then
+            echo "::error::Este Mac de GitHub no tiene Xcode 26 o más nuevo (tiene $major). Apple no acepta la subida."
+            exit 1
+          fi
+
+      - name: Guardar la clave de App Store Connect
+        if: steps.check.outputs.ok == 'true'
+        run: |
+          team=$(printf '%s' "$TEAM_ID" | tr -d '[:space:]')
+          kid=$(printf '%s' "$ASC_KEY_ID" | tr -d '[:space:]')
+          iss=$(printf '%s' "$ASC_ISSUER_ID" | tr -d '[:space:]')
+          for v in "$team" "$kid" "$iss"; do echo "::add-mask::$v"; done
+          {
+            echo "TEAM=$team"
+            echo "KEY_ID=$kid"
+            echo "ISSUER_ID=$iss"
+          } >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s\n' "$ASC_KEY_P8" | tr -d '\r' > "$RUNNER_TEMP/keys/AuthKey_$kid.p8"
+          echo "ASC_KEY_PATH=$RUNNER_TEMP/keys/AuthKey_$kid.p8" >> "$GITHUB_ENV"
+
+      - name: Preparar la firma (identificador, certificado y perfil)
+        if: steps.check.outputs.ok == 'true'
+        run: python3 scripts/asc_signing.py setup
+
+      - name: Compilar y firmar (archivo para App Store Connect)
+        if: steps.check.outputs.ok == 'true'
+        run: >-
+          xcodebuild
+          -project Bodega.xcodeproj
+          -scheme Bodega
+          -configuration Release
+          -sdk iphoneos
+          -destination 'generic/platform=iOS'
+          -archivePath "$RUNNER_TEMP/Bodega.xcarchive"
+          DEVELOPMENT_TEAM="$TEAM"
+          CODE_SIGN_STYLE=Manual
+          CODE_SIGN_IDENTITY="Apple Distribution"
+          PROVISIONING_PROFILE_SPECIFIER="$BODEGA_APP_PROFILE"
+          BODEGA_APP_ID="$BUNDLE_ID"
+          CURRENT_PROJECT_VERSION="${{ github.run_number }}"
+          archive
+
+      - name: Subir a TestFlight
+        if: steps.check.outputs.ok == 'true'
+        run: |
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>Apple Distribution</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>$BUNDLE_ID</key><string>$BODEGA_APP_PROFILE</string>
+            </dict>
+            <key>uploadSymbols</key><true/>
+          </dict>
+          </plist>
+          EOF
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/Bodega.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$KEY_ID" \
+            -authenticationKeyIssuerID "$ISSUER_ID"
+          echo "Subida la compilación ${{ github.run_number }}. Aparece en TestFlight en unos 10–30 minutos."
+
+      - name: Revocar el certificado y borrar el perfil de esta subida
+        if: always() && steps.check.outputs.ok == 'true'
+        run: python3 scripts/asc_signing.py cleanup
+
+      - name: Borrar la clave
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"

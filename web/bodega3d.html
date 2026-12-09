@@ -1,0 +1,932 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bodega 3D — Ubicación de productos</title>
+<style>
+:root{--bg:#f4f6f8;--panel:#fff;--line:#dde1e6;--txt:#1d2430;--mut:#6b7480;--acc:#1f6feb;--ok:#2da44e;--warn:#d29922;--bad:#cf222e}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;font:14px system-ui,"Segoe UI",sans-serif;color:var(--txt);background:var(--bg);display:grid;grid-template-columns:400px 1fr;overflow:hidden}
+aside{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+header{padding:12px 14px;border-bottom:1px solid var(--line)}
+header h1{font-size:16px;margin:0}
+header p{margin:2px 0 0;color:var(--mut);font-size:12px}
+.tabs{display:flex;flex-wrap:wrap;gap:4px;padding:8px 10px;border-bottom:1px solid var(--line)}
+button{font:inherit;border:1px solid var(--line);background:#fff;border-radius:6px;padding:5px 10px;cursor:pointer}
+button:hover{border-color:#b6bec8}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+button.danger{color:var(--bad)}
+.tabs button.on{background:var(--txt);color:#fff;border-color:var(--txt)}
+.pane{padding:12px 14px;overflow:auto;flex:1}
+h2{font-size:15px;margin:0 0 6px}
+h3{font-size:13px;margin:16px 0 6px}
+.help{color:var(--mut);font-size:12px;margin:4px 0 10px;line-height:1.4}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.grid .wide{grid-column:1/-1}
+label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mut)}
+input,select{font:inherit;color:var(--txt);padding:5px 7px;border:1px solid var(--line);border-radius:6px;background:#fff;min-width:0}
+.actions{display:flex;gap:6px;margin:10px 0;flex-wrap:wrap}
+.list{display:flex;flex-direction:column;gap:4px;margin-top:8px}
+.item{padding:7px 9px;border:1px solid var(--line);border-radius:6px;cursor:pointer;font-size:13px}
+.item:hover{background:#f7f9fb}
+.item.on{border-color:var(--acc);background:#eef4ff}
+.item small{color:var(--mut);display:block}
+.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.warn{color:var(--warn)} .bad{color:var(--bad)} .ok{color:var(--ok)}
+main{display:flex;flex-direction:column;min-width:0;min-height:0;position:relative}
+.toolbar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.toolbar .legend{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--mut);margin-left:auto}
+#v2,#v3{flex:1;min-height:0}
+#v2{width:100%;background:#fafbfc;touch-action:none;user-select:none}
+#v3{position:relative;overflow:hidden}
+#v3 canvas{display:block}
+#detail{position:absolute;right:12px;top:56px;width:330px;max-height:calc(100% - 70px);overflow:auto;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.12);padding:12px}
+#detail .dh{display:flex;justify-content:space-between;align-items:center}
+.lvl{border-top:1px solid var(--line);padding:6px 0;font-size:12px}
+.bar{height:6px;background:#e9ecef;border-radius:3px;overflow:hidden;margin:4px 0}
+.bar i{display:block;height:100%}
+.res{border:1px solid var(--line);border-radius:6px;padding:7px 9px;margin:4px 0;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px}
+.res small{color:var(--mut);display:block}
+.pl{display:flex;align-items:center;gap:6px;font-size:12px;padding:3px 0}
+.pl a{color:var(--acc);cursor:pointer;text-decoration:underline;flex:1}
+.pl button{padding:1px 7px}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--txt);color:#fff;padding:8px 14px;border-radius:8px;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.show{opacity:1}
+ol.guide{padding-left:18px;font-size:12px;line-height:1.5;color:#39424e}
+/* Escaneo */
+.seg{display:flex;gap:0;margin:6px 0 10px}
+.seg button{border-radius:0;flex:1}
+.seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0}
+.seg button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+input.scan{width:100%;font-size:18px;padding:10px;border:2px solid var(--acc);border-radius:8px;margin-bottom:8px}
+.msg{padding:9px 11px;border-radius:8px;margin:8px 0;font-size:13px;line-height:1.4}
+.msg.ok{background:#e8f6ec;color:#1a7f37}.msg.err{background:#fdecec;color:#b42318}.msg.info{background:#eef4ff;color:#1d4ed8}
+.state{font-size:12px;color:var(--mut);display:flex;flex-direction:column;gap:3px}
+.state b{color:var(--txt)}
+.mv{font-size:12px;padding:3px 0;border-bottom:1px solid #f0f2f4;display:flex;gap:6px}
+.mv .in{color:var(--ok);font-weight:600}.mv .out{color:var(--bad);font-weight:600}
+#camBox{position:absolute;left:12px;bottom:12px;width:280px;background:#000;border-radius:10px;overflow:hidden;box-shadow:0 6px 24px rgba(0,0,0,.3)}
+#camBox video{width:100%;display:block}
+#camBox button{position:absolute;top:6px;right:6px}
+/* Etiquetas */
+#labels{position:fixed;inset:0;background:rgba(20,24,32,.55);display:none;z-index:50;overflow:auto;padding:24px}
+#labels.open{display:block}
+#labels .lbbar{background:#fff;border-radius:10px;padding:10px 14px;display:flex;gap:8px;align-items:center;margin:0 auto 14px;max-width:900px}
+#labels .sheet{background:#fff;margin:0 auto;max-width:900px;padding:8mm;display:flex;flex-wrap:wrap;gap:3mm}
+.lb{border:1px dashed #bbb;display:flex;flex-direction:column;justify-content:space-between;padding:2.5mm 3mm;overflow:hidden;break-inside:avoid;page-break-inside:avoid;font-family:system-ui,sans-serif;color:#000}
+.lb.a4{width:63mm;height:38mm}
+.lb.thermal{width:100mm;height:50mm}
+.lb .big{font-weight:800;line-height:1.05}
+.lb.a4 .big{font-size:17pt}.lb.thermal .big{font-size:26pt}
+.lb .sm{font-size:7.5pt;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lb svg{width:100%;display:block}
+.lb.a4 svg{height:13mm}.lb.thermal svg{height:18mm}
+.lb .hr{font:8pt monospace;text-align:center;letter-spacing:.5px}
+@media print{
+  body{display:block;overflow:visible;background:#fff}
+  body>*:not(#labels){display:none!important}
+  #labels{position:static;display:block!important;background:none;padding:0;overflow:visible}
+  #labels .lbbar{display:none}
+  #labels .sheet{padding:0;max-width:none;gap:0}
+  #labels .sheet.thermal{display:block}
+  .lb{border:none}
+  .lb.a4{border:.2mm dotted #ccc;margin:0 1mm 1mm 0}
+  .lb.thermal{page-break-after:always}
+}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<aside>
+  <header><h1>Bodega 3D</h1><p>Ubicación de productos con medidas reales (todo en cm)</p></header>
+  <nav class="tabs" id="tabs"></nav>
+  <div class="pane" id="pane"></div>
+</aside>
+<main>
+  <div class="toolbar">
+    <button id="b2d" class="pri">Plano 2D</button>
+    <button id="b3d">Vista 3D</button>
+    <button id="bframe">Centrar</button>
+    <div class="legend" id="legend"></div>
+  </div>
+  <svg id="v2" xmlns="http://www.w3.org/2000/svg"></svg>
+  <div id="v3" hidden></div>
+  <div id="detail" hidden></div>
+  <div id="camBox" hidden><video id="cam" playsinline muted></video><button id="camstop">Cerrar cámara</button></div>
+</main>
+<div id="labels"></div>
+<div id="toast"></div>
+
+<script type="module">
+// three.js se carga sólo al abrir la vista 3D: el plano 2D funciona aunque no haya internet.
+let THREE, OrbitControls;
+async function loadThree() {
+  if (THREE) return true;
+  try {
+    THREE = await import('three');
+    ({ OrbitControls } = await import('three/addons/controls/OrbitControls.js'));
+    return true;
+  } catch { return false; }
+}
+
+// ---------- Configuración ----------
+const CATS = {
+  'Narcotest': '#e5534b',
+  'Test enfermedades': '#3b82f6',
+  'Medidor multifuncional': '#10b981',
+  'Alcoholímetro': '#f59e0b',
+  'Insumo / repuesto': '#8b5cf6',
+  'Otro': '#6b7280',
+};
+const GAP = 2;          // holgura vertical (cm) entre la caja más alta y la bandeja de arriba
+const WALL = 260;       // altura de muro para la vista 3D (cm)
+const KEY = 'bodega3d.v1';
+
+// ---------- Estado ----------
+const uid = () => Math.random().toString(36).slice(2, 9);
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let S = load() || seed();
+S.moves ??= [];
+const ui = { tab: 'zones', view: '2d', sel: null, hl: null, up: null, uq: 1, uu: 'box', sugOn: false, ur: null, ul: 0, q: '',
+  mode: 'in', sq: 1, lbKind: 'locs', lbRack: '', lbFmt: 'a4' };
+const scan = { loc: null, pending: null, msg: null };
+const editing = { zones: null, racks: null, products: null };
+
+function load() { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } }
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(S)); }
+  catch { alert('No se pudo guardar en el navegador (¿la imagen del plano es muy pesada?). Exporta un respaldo JSON.'); }
+}
+function commit() { save(); renderAll(); }
+
+function seed() {
+  const z1 = uid(), z2 = uid(), z3 = uid();
+  const r1 = uid(), r2 = uid(), r3 = uid(), r4 = uid(), r5 = uid();
+  const p1 = uid(), p2 = uid(), p3 = uid(), p4 = uid(), p5 = uid(), p6 = uid();
+  return {
+    zones: [
+      { id: z1, name: 'Sala principal', x: 0, y: 0, w: 700, d: 500 },
+      { id: z2, name: 'Pieza 2', x: 700, y: 0, w: 450, d: 500 },
+      { id: z3, name: 'Pasillo / despacho', x: 0, y: 500, w: 1150, d: 250 },
+    ],
+    racks: [
+      { id: r1, code: 'A-R01', zoneId: z1, x: 20, y: 20, w: 200, d: 60, rot: 0, levels: '45,40,40,40', shelfT: 3, kg: 150 },
+      { id: r2, code: 'A-R02', zoneId: z1, x: 240, y: 20, w: 200, d: 60, rot: 0, levels: '45,40,40,40', shelfT: 3, kg: 150 },
+      { id: r3, code: 'A-R03', zoneId: z1, x: 20, y: 400, w: 240, d: 60, rot: 0, levels: '50,40,40', shelfT: 3, kg: 200 },
+      { id: r4, code: 'B-R01', zoneId: z2, x: 20, y: 40, w: 240, d: 50, rot: 90, levels: '40,35,35,35,35', shelfT: 2, kg: 100 },
+      { id: r5, code: 'B-R02', zoneId: z2, x: 380, y: 40, w: 240, d: 50, rot: 90, levels: '40,35,35,35,35', shelfT: 2, kg: 100 },
+    ],
+    products: [
+      { id: p1, sku: 'NT-5P', name: 'Narcotest 5 drogas (25 test)', cat: 'Narcotest', l: 32, w: 22, h: 18, units: 25, kg: 1.8, maxStack: 6 },
+      { id: p2, sku: 'NT-SAL', name: 'Narcotest saliva (20 test)', cat: 'Narcotest', l: 30, w: 20, h: 15, units: 20, kg: 1.2, maxStack: 6 },
+      { id: p3, sku: 'TR-VIH', name: 'Test rápido VIH (40 test)', cat: 'Test enfermedades', l: 28, w: 18, h: 12, units: 40, kg: 1.1, maxStack: 8 },
+      { id: p4, sku: 'ALC-D', name: 'Alcoholímetro digital (10 u)', cat: 'Alcoholímetro', l: 40, w: 30, h: 25, units: 10, kg: 4.5, maxStack: 4 },
+      { id: p5, sku: 'BOQ-500', name: 'Boquillas alcoholímetro (500 u)', cat: 'Insumo / repuesto', l: 30, w: 20, h: 15, units: 500, kg: 1.5, maxStack: 8 },
+      { id: p6, sku: 'MM-3', name: 'Medidor multifuncional glucosa/colesterol (6 u)', cat: 'Medidor multifuncional', l: 35, w: 25, h: 20, units: 6, kg: 3.2, maxStack: 5 },
+    ],
+    placements: [
+      { id: uid(), productId: p4, rackId: r1, level: 0, boxes: 8 },
+      { id: uid(), productId: p1, rackId: r1, level: 1, boxes: 12 },
+      { id: uid(), productId: p2, rackId: r1, level: 2, boxes: 10 },
+      { id: uid(), productId: p3, rackId: r2, level: 1, boxes: 30 },
+      { id: uid(), productId: p5, rackId: r2, level: 2, boxes: 12 },
+      { id: uid(), productId: p6, rackId: r4, level: 0, boxes: 12 },
+    ],
+    bg: null,
+    moves: [],
+  };
+}
+
+// ---------- Geometría y capacidad ----------
+const zone = id => S.zones.find(z => z.id === id);
+const rack = id => S.racks.find(r => r.id === id);
+const prod = id => S.products.find(p => p.id === id);
+const levelHeights = r => String(r.levels).split(/[,;\s]+/).map(Number).filter(n => n > 0);
+const rackHeight = r => levelHeights(r).reduce((a, b) => a + b, 0) + (levelHeights(r).length + 1) * r.shelfT;
+const levelBase = (r, li) => levelHeights(r).slice(0, li).reduce((a, h) => a + h + r.shelfT, 0) + r.shelfT;
+const foot = r => (Number(r.rot) === 90 ? [r.d, r.w] : [r.w, r.d]);   // [ancho en X, largo en Y] en el plano
+const gpos = r => { const z = zone(r.zoneId) || { x: 0, y: 0 }; return [z.x + r.x, z.y + r.y]; };
+const locCode = (r, li) => `${r.code}-N${li + 1}`;
+
+// Mejor orientación de la caja en un nivel: columnas a lo ancho del rack, filas en profundidad, capas en altura.
+function orientFor(r, li, p) {
+  const H = levelHeights(r)[li];
+  if (!H || !p) return null;
+  const layers = Math.min(Math.floor((H - GAP) / p.h), p.maxStack || 99);
+  let best = null;
+  for (const [a, b] of [[p.l, p.w], [p.w, p.l]]) {
+    const rows = Math.floor(r.d / b);
+    if (rows < 1 || layers < 1 || a > r.w) continue;
+    const perCol = rows * layers, ratio = perCol / a;
+    if (!best || ratio > best.ratio) best = { colW: a, depthB: b, rows, layers, perCol, ratio };
+  }
+  return best;
+}
+function whyNot(r, li, p) {
+  const H = levelHeights(r)[li];
+  if (p.h > H - GAP) return `caja de ${p.h} cm de alto, nivel libre ${H} cm`;
+  if (Math.min(p.l, p.w) > r.d) return `caja más profunda que el rack (${r.d} cm)`;
+  return 'no cabe';
+}
+const placementsAt = (r, li) => S.placements.filter(x => x.rackId === r.id && x.level === li);
+function widthOf(x, r) { const o = orientFor(r, x.level, prod(x.productId)); return o ? Math.ceil(x.boxes / o.perCol) * o.colW : 0; }
+const usedWidth = (r, li, except) => placementsAt(r, li).filter(x => x.id !== except).reduce((s, x) => s + widthOf(x, r), 0);
+const usedKg = (r, li, except) => placementsAt(r, li).filter(x => x.id !== except).reduce((s, x) => s + x.boxes * (prod(x.productId)?.kg || 0), 0);
+function capacity(r, li, p, except) {
+  const o = orientFor(r, li, p);
+  if (!o) return { max: 0, o: null, reason: whyNot(r, li, p) };
+  const free = r.w - usedWidth(r, li, except);
+  let max = Math.floor(Math.max(0, free) / o.colW) * o.perCol, reason = '';
+  if (r.kg > 0 && p.kg > 0) {
+    const byKg = Math.floor((r.kg - usedKg(r, li, except)) / p.kg);
+    if (byKg < max) { max = byKg; reason = 'limitado por peso'; }
+  }
+  return { max: Math.max(0, max), o, free, reason };
+}
+const levelOcc = (r, li) => Math.min(1, usedWidth(r, li) / r.w);
+function rackOcc(r) { const n = levelHeights(r).length; let s = 0; for (let i = 0; i < n; i++) s += levelOcc(r, i); return n ? s / n : 0; }
+const occColor = f => f === 0 ? '#e5e7eb' : f < .6 ? '#86d39a' : f < .9 ? '#f2c661' : '#f08a8a';
+
+function problems() {
+  const bad = new Map();
+  const add = (id, m) => bad.set(id, (bad.get(id) || []).concat(m));
+  for (const r of S.racks) {
+    const z = zone(r.zoneId); const [fw, fd] = foot(r);
+    if (!z) add(r.id, 'sin zona');
+    else if (r.x < 0 || r.y < 0 || r.x + fw > z.w || r.y + fd > z.d) add(r.id, 'sale de la zona');
+    levelHeights(r).forEach((_, li) => {
+      if (usedWidth(r, li) > r.w) add(r.id, `N${li + 1} sobrecargado`);
+      if (placementsAt(r, li).some(x => !orientFor(r, li, prod(x.productId)))) add(r.id, `N${li + 1}: caja no cabe`);
+    });
+  }
+  for (let i = 0; i < S.racks.length; i++) for (let j = i + 1; j < S.racks.length; j++) {
+    const a = S.racks[i], b = S.racks[j]; const [ax, ay] = gpos(a), [bx, by] = gpos(b); const [aw, ad] = foot(a), [bw, bd] = foot(b);
+    if (ax < bx + bw && bx < ax + aw && ay < by + bd && by < ay + ad) { add(a.id, `choca con ${b.code}`); add(b.id, `choca con ${a.code}`); }
+  }
+  return bad;
+}
+
+// ---------- Panel lateral ----------
+const TABS = [['scan', 'Escanear'], ['zones', 'Zonas'], ['racks', 'Racks'], ['products', 'Productos'], ['place', 'Ubicar'], ['inv', 'Inventario'], ['data', 'Datos']];
+const catOpts = () => Object.keys(CATS).map(c => [c, c]);
+const ENT = {
+  zones: {
+    title: 'Zonas (habitaciones de la casona)',
+    help: 'Cada pieza de la casona es una zona rectangular. X/Y es la esquina superior izquierda en el plano general (X → derecha, Y → abajo). Si una pieza no es rectangular, divídela en 2 zonas.',
+    fields: [{ k: 'name', label: 'Nombre', wide: 1 }, { k: 'x', label: 'Posición X (cm)', num: 1 }, { k: 'y', label: 'Posición Y (cm)', num: 1 }, { k: 'w', label: 'Ancho X (cm)', num: 1 }, { k: 'd', label: 'Largo Y (cm)', num: 1 }],
+    blank: () => ({ name: 'Nueva zona', x: 0, y: (S.zones.reduce((m, z) => Math.max(m, z.y + z.d), 0)), w: 400, d: 300 }),
+    row: z => `<b>${esc(z.name)}</b><small>${z.w} × ${z.d} cm · ${(z.w * z.d / 1e4).toFixed(1)} m² · ${S.racks.filter(r => r.zoneId === z.id).length} racks</small>`,
+  },
+  racks: {
+    title: 'Racks / estanterías',
+    help: 'X/Y es relativo a la esquina de su zona (también puedes arrastrarlo en el plano 2D). "Ancho" es el frente del rack. Alturas libres por nivel de abajo hacia arriba, medidas desde la bandeja hasta la de arriba.',
+    fields: [
+      { k: 'code', label: 'Código', }, { k: 'zoneId', label: 'Zona', opts: () => S.zones.map(z => [z.id, z.name]) },
+      { k: 'x', label: 'X en zona (cm)', num: 1 }, { k: 'y', label: 'Y en zona (cm)', num: 1 },
+      { k: 'w', label: 'Ancho / frente (cm)', num: 1 }, { k: 'd', label: 'Profundidad (cm)', num: 1 },
+      { k: 'levels', label: 'Altura libre de cada nivel, de abajo hacia arriba (cm, separadas por coma)', wide: 1 },
+      { k: 'shelfT', label: 'Grosor bandeja (cm)', num: 1 }, { k: 'kg', label: 'Carga máx. por nivel (kg, 0 = sin límite)', num: 1 },
+      { k: 'rot', label: 'Orientación', num: 1, opts: [[0, 'Frente horizontal'], [90, 'Girado 90°']] },
+    ],
+    blank: () => ({ code: `R${String(S.racks.length + 1).padStart(2, '0')}`, zoneId: S.zones[0]?.id, x: 0, y: 0, w: 200, d: 60, levels: '40,40,40,40', shelfT: 3, kg: 150, rot: 0 }),
+    row: r => {
+      const pr = problems().get(r.id); const occ = rackOcc(r);
+      return `<b>${esc(r.code)}</b> <span style="color:${occ ? '#555' : '#999'}">${Math.round(occ * 100)}%</span><small>${esc(zone(r.zoneId)?.name)} · ${r.w}×${r.d}×${Math.round(rackHeight(r))} cm · ${levelHeights(r).length} niveles</small>${pr ? `<small class="bad">⚠ ${esc(pr.join(', '))}</small>` : ''}`;
+    },
+  },
+  products: {
+    title: 'Productos (caja / bulto de almacenaje)',
+    help: 'Registra las medidas de la caja tal como se guarda en el rack (caja master o display), no del producto suelto. "Apilar máx." = cuántas cajas se pueden poner una sobre otra.',
+    fields: [
+      { k: 'sku', label: 'SKU / código' }, { k: 'cat', label: 'Categoría', opts: catOpts },
+      { k: 'name', label: 'Nombre', wide: 1 },
+      { k: 'barcode', label: 'Código de barras del proveedor (EAN, opcional — si está vacío se usa el SKU)', wide: 1 },
+      { k: 'l', label: 'Largo caja (cm)', num: 1 }, { k: 'w', label: 'Ancho caja (cm)', num: 1 }, { k: 'h', label: 'Alto caja (cm)', num: 1 },
+      { k: 'units', label: 'Unidades por caja', num: 1 }, { k: 'kg', label: 'Peso caja (kg)', num: 1 }, { k: 'maxStack', label: 'Apilar máx. (cajas)', num: 1 },
+    ],
+    blank: () => ({ sku: '', name: '', cat: 'Narcotest', l: 30, w: 20, h: 15, units: 1, kg: 1, maxStack: 5 }),
+    row: p => {
+      const boxes = S.placements.filter(x => x.productId === p.id).reduce((s, x) => s + x.boxes, 0);
+      return `<span class="dot" style="background:${CATS[p.cat] || '#999'}"></span><b>${esc(p.sku)}</b> ${esc(p.name)}<small>${p.l}×${p.w}×${p.h} cm · ${p.units} u/caja · ${p.kg} kg · en bodega: ${boxes} cajas (${boxes * p.units} u)</small>`;
+    },
+  },
+};
+
+function field(f, o) {
+  const v = o[f.k] ?? '';
+  if (f.opts) {
+    const opts = typeof f.opts === 'function' ? f.opts() : f.opts;
+    return `<label class="${f.wide ? 'wide' : ''}">${f.label}<select name="${f.k}">${opts.map(([val, t]) => `<option value="${esc(val)}" ${String(val) === String(v) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
+  }
+  return `<label class="${f.wide ? 'wide' : ''}">${f.label}<input name="${f.k}" ${f.num ? 'type="number" step="any"' : ''} value="${esc(v)}"></label>`;
+}
+function entityPane(kind) {
+  const cfg = ENT[kind], list = S[kind];
+  const curX = list.find(x => x.id === editing[kind]);
+  const cur = curX || cfg.blank();
+  return `<h2>${cfg.title}</h2><p class="help">${cfg.help}</p>
+  <form id="ef" class="grid" data-kind="${kind}">${cfg.fields.map(f => field(f, cur)).join('')}</form>
+  <div class="actions"><button class="pri" id="efsave">${curX ? 'Guardar cambios' : 'Agregar'}</button>
+  ${curX ? `<button id="efnew">+ Nuevo</button><button class="danger" id="efdel">Eliminar</button>` : ''}</div>
+  <div class="list">${list.map(x => `<div class="item ${x.id === editing[kind] ? 'on' : ''}" data-edit="${x.id}">${cfg.row(x)}</div>`).join('') || '<p class="help">Sin registros.</p>'}</div>`;
+}
+function saveEntity() {
+  const form = $('#ef'), kind = form.dataset.kind, cfg = ENT[kind];
+  const vals = {};
+  for (const f of cfg.fields) { const v = form.elements[f.k].value.trim(); vals[f.k] = f.num ? (parseFloat(v) || 0) : v; }
+  if (kind === 'zones' && (vals.w <= 0 || vals.d <= 0)) return alert('La zona necesita ancho y largo.');
+  if (kind === 'racks') {
+    if (!S.zones.length) return alert('Primero crea una zona.');
+    if (!levelHeights(vals).length || vals.w <= 0 || vals.d <= 0) return alert('El rack necesita ancho, profundidad y al menos un nivel.');
+    if (S.racks.some(r => r.code === vals.code && r.id !== editing.racks)) return alert('Ya existe un rack con ese código.');
+  }
+  if (kind === 'products') {
+    if (!vals.sku || vals.l <= 0 || vals.w <= 0 || vals.h <= 0) return alert('El producto necesita SKU y medidas de caja.');
+    const others = S.products.filter(p => p.id !== editing.products);
+    if (others.some(p => norm(p.sku) === norm(vals.sku))) return alert('Ya existe un producto con ese SKU.');
+    if (vals.barcode && others.some(p => p.barcode && norm(p.barcode) === norm(vals.barcode))) return alert('Ese código de barras ya está asignado a otro producto.');
+    if (findLoc(vals.sku) || findLoc(vals.barcode || '')) return alert('El código choca con el de una ubicación. Usa otro.');
+  }
+  const cur = S[kind].find(x => x.id === editing[kind]);
+  if (cur) Object.assign(cur, vals); else { const o = { id: uid(), ...vals }; S[kind].push(o); editing[kind] = o.id; }
+  if (kind === 'racks') ui.sel = editing.racks;
+  toast('Guardado'); commit();
+}
+function deleteEntity() {
+  const kind = $('#ef').dataset.kind, id = editing[kind];
+  if (kind === 'zones') {
+    const rs = S.racks.filter(r => r.zoneId === id);
+    if (!confirm(`¿Eliminar la zona${rs.length ? ` y sus ${rs.length} racks (con su inventario)` : ''}?`)) return;
+    const rids = new Set(rs.map(r => r.id));
+    S.racks = S.racks.filter(r => !rids.has(r.id)); S.placements = S.placements.filter(x => !rids.has(x.rackId));
+  } else if (kind === 'racks') {
+    if (!confirm('¿Eliminar el rack y las ubicaciones que tiene?')) return;
+    S.placements = S.placements.filter(x => x.rackId !== id); if (ui.sel === id) ui.sel = null;
+  } else {
+    if (!confirm('¿Eliminar el producto y sus ubicaciones?')) return;
+    S.placements = S.placements.filter(x => x.productId !== id);
+  }
+  S[kind] = S[kind].filter(x => x.id !== id); editing[kind] = null; commit();
+}
+
+function qtyBoxes(p) { const q = Math.max(1, Math.floor(ui.uq) || 1); return ui.uu === 'unit' ? Math.ceil(q / (p.units || 1)) : q; }
+function suggest(p, n) {
+  const out = [];
+  for (const r of S.racks) levelHeights(r).forEach((_, li) => {
+    const c = capacity(r, li, p);
+    if (!c.o || c.max <= 0) return;
+    const same = placementsAt(r, li).some(x => x.productId === p.id);
+    const fits = c.max >= n;
+    const waste = fits ? c.free - Math.ceil(n / c.o.perCol) * c.o.colW : 1e4;
+    // pesado abajo, liviano arriba; prioriza consolidar el mismo producto y no desperdiciar espacio
+    const heavyPenalty = p.kg >= 4 ? li * 80 : 0;
+    out.push({ r, li, c, same, fits, score: (fits ? 0 : 1e5) + (same ? -500 : 0) + waste + heavyPenalty });
+  });
+  return out.sort((a, b) => a.score - b.score).slice(0, 6);
+}
+function placePane() {
+  const ps = S.products;
+  if (!ps.length || !S.racks.length) return '<h2>Ubicar producto</h2><p class="help">Primero crea racks y productos.</p>';
+  if (!prod(ui.up)) ui.up = ps[0].id;
+  if (!rack(ui.ur)) ui.ur = S.racks[0].id;
+  const p = prod(ui.up), n = qtyBoxes(p), r = rack(ui.ur);
+  if (ui.ul >= levelHeights(r).length) ui.ul = 0;
+  const cap = capacity(r, ui.ul, p, placementsAt(r, ui.ul).find(x => x.productId === p.id)?.id);
+  const capTxt = cap.o
+    ? `Caben ${cap.max} cajas en total (${cap.o.rows} en fondo × ${cap.o.layers} de alto por columna de ${cap.o.colW} cm; libre ${Math.round(cap.free)} cm de ${r.w})${cap.reason ? ' — ' + cap.reason : ''}.`
+    : `<span class="bad">No cabe: ${esc(cap.reason)}.</span>`;
+  let sug = '';
+  if (ui.sugOn) {
+    const list = suggest(p, n);
+    sug = list.length ? list.map(s => `<div class="res"><div><b>${locCode(s.r, s.li)}</b> ${s.same ? '<span class="ok">· mismo producto</span>' : ''}
+      <small>${esc(zone(s.r.zoneId)?.name)} · caben ${s.c.max} cajas ${s.fits ? '' : `<span class="warn">(no alcanza para ${n})</span>`}${s.c.reason ? ' · ' + s.c.reason : ''}</small></div>
+      <button class="pri" data-assign="${s.r.id}|${s.li}|${Math.min(n, s.c.max)}">Asignar ${Math.min(n, s.c.max)}</button></div>`).join('')
+      : '<p class="bad">No hay espacio para esta caja en ningún nivel.</p>';
+  }
+  return `<h2>Ubicar producto</h2><p class="help">Calcula dónde cabe la caja según sus medidas reales, el espacio libre de cada nivel y el límite de peso. Los productos pesados se sugieren en niveles bajos.</p>
+  <div class="grid">
+    <label class="wide">Producto<select id="up">${ps.map(x => `<option value="${x.id}" ${x.id === ui.up ? 'selected' : ''}>${esc(x.sku)} — ${esc(x.name)}</option>`).join('')}</select></label>
+    <label>Cantidad<input id="uq" type="number" min="1" value="${ui.uq}"></label>
+    <label>En<select id="uu"><option value="box" ${ui.uu === 'box' ? 'selected' : ''}>cajas</option><option value="unit" ${ui.uu === 'unit' ? 'selected' : ''}>unidades</option></select></label>
+  </div>
+  <p class="help">Caja ${p.l}×${p.w}×${p.h} cm · ${p.units} u/caja · ${p.kg} kg · apilar máx. ${p.maxStack} → <b>${n} cajas</b></p>
+  <div class="actions"><button class="pri" id="usug">Sugerir ubicación</button></div>
+  ${sug}
+  <h3>Asignación manual</h3>
+  <div class="grid">
+    <label>Rack<select id="ur">${S.racks.map(x => `<option value="${x.id}" ${x.id === ui.ur ? 'selected' : ''}>${esc(x.code)}</option>`).join('')}</select></label>
+    <label>Nivel<select id="ul">${levelHeights(r).map((h, i) => `<option value="${i}" ${i === ui.ul ? 'selected' : ''}>N${i + 1} (${h} cm)</option>`).join('')}</select></label>
+  </div>
+  <p class="help">${capTxt}</p>
+  <div class="actions"><button id="uman" ${cap.o ? '' : 'disabled'}>Asignar ${n} cajas a ${locCode(r, ui.ul)}</button></div>`;
+}
+// Movimientos de stock (entrada / salida) con registro
+function logMove(type, pid, rid, li, n, via) {
+  S.moves.unshift({ t: new Date().toISOString(), type, productId: pid, rackId: rid, level: li, boxes: n, via });
+  if (S.moves.length > 5000) S.moves.length = 5000;
+}
+function addBoxes(rid, li, pid, n, via = 'manual') {
+  const r = rack(rid), p = prod(pid);
+  const ex = placementsAt(r, li).find(x => x.productId === pid);
+  const cap = capacity(r, li, p, ex?.id).max, total = (ex?.boxes || 0) + n;
+  if (total > cap) return { ok: false, msg: `En ${locCode(r, li)} caben como máximo ${cap} cajas de ${p.sku}${ex ? ` (ya hay ${ex.boxes})` : ''}.` };
+  if (ex) ex.boxes = total; else S.placements.push({ id: uid(), productId: pid, rackId: rid, level: li, boxes: n });
+  logMove('in', pid, rid, li, n, via);
+  return { ok: true, msg: `+${n} caja${n > 1 ? 's' : ''} ${p.sku} → ${locCode(r, li)} (ahora ${total})` };
+}
+function removeBoxes(rid, li, pid, n, via = 'manual') {
+  const r = rack(rid), p = prod(pid);
+  const ex = placementsAt(r, li).find(x => x.productId === pid);
+  if (!ex) return { ok: false, msg: `No hay ${p.sku} en ${locCode(r, li)}.` };
+  if (ex.boxes < n) return { ok: false, msg: `En ${locCode(r, li)} sólo hay ${ex.boxes} cajas de ${p.sku}.` };
+  ex.boxes -= n;
+  if (!ex.boxes) S.placements = S.placements.filter(x => x !== ex);
+  logMove('out', pid, rid, li, n, via);
+  return { ok: true, msg: `−${n} caja${n > 1 ? 's' : ''} ${p.sku} de ${locCode(r, li)} (quedan ${ex.boxes})` };
+}
+function assign(rid, li, pid, n) {
+  const res = addBoxes(rid, li, pid, n);
+  if (!res.ok) { alert(res.msg); return; }
+  ui.sugOn = false; ui.sel = rid; ui.hl = pid;
+  toast(res.msg); commit();
+}
+
+// ---------- Códigos de barras (Code 128-B, sin librerías) ----------
+const C128 = ('212222 222122 222221 121223 121322 131222 122213 122312 132212 221213 221312 231212 112232 122132 122231 113222 123122 123221 223211 221132 ' +
+  '221231 213212 223112 312131 311222 321122 321221 312212 322112 322211 212123 212321 232121 111323 131123 131321 112313 132113 132311 211313 ' +
+  '231113 231311 112133 112331 132131 113123 113321 133121 313121 211331 231131 213113 213311 213131 311123 311321 331121 312113 312311 332111 ' +
+  '314111 221411 431111 111224 111422 121124 121421 141122 141221 112214 112412 122114 122411 142112 142211 241211 221114 413111 241112 134111 ' +
+  '111242 121142 121241 114212 124112 124211 411212 421112 421211 212141 214121 412121 111143 111341 131141 114113 114311 411113 411311 113141 ' +
+  '114131 311141 411131 211412 211214 211232 2331112').split(' ');
+const plain = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\x20-\x7e]/g, '');
+function code128(text) {
+  const vals = [104, ...[...plain(text)].map(c => c.charCodeAt(0) - 32)];
+  vals.push(vals.reduce((s, v, i) => s + v * (i || 1), 0) % 103, 106);
+  let x = 10, bars = '';
+  for (const v of vals) [...C128[v]].forEach((w, i) => { if (i % 2 === 0) bars += `<rect x="${x}" width="${w}" height="40"/>`; x += +w; });
+  return `<svg viewBox="0 0 ${x + 10} 40" preserveAspectRatio="none" shape-rendering="crispEdges">${bars}</svg>`;
+}
+const prodCode = p => plain(p.barcode) || plain(p.sku);
+
+// Busca qué es un código leído: ubicación (rack-Nnivel), rack o producto (EAN o SKU)
+// Tolera el error típico de pistola configurada en teclado US sobre Windows en español ( ' en vez de - ).
+const norm = s => plain(s).replace(/['’]/g, '-').trim().toUpperCase();
+function findLoc(code) {
+  const c = norm(code), m = c.match(/^(.+)-N(\d+)$/);
+  if (m) { const r = S.racks.find(r => norm(r.code) === m[1]), li = +m[2] - 1; if (r && li >= 0 && li < levelHeights(r).length) return { r, li }; }
+  return null;
+}
+const findProd = code => { const c = norm(code); return S.products.find(p => p.barcode && norm(p.barcode) === c) || S.products.find(p => norm(p.sku) === c); };
+
+let AC;
+function beep(ok) {
+  try {
+    AC ??= new AudioContext();
+    const o = AC.createOscillator(), g = AC.createGain();
+    o.type = ok ? 'sine' : 'square'; o.frequency.value = ok ? 1046 : 200; g.gain.value = .08;
+    o.connect(g).connect(AC.destination); o.start(); o.stop(AC.currentTime + (ok ? .1 : .4));
+  } catch { }
+}
+
+function handleScan(raw) {
+  const code = String(raw).trim(); if (!code) return;
+  const loc = findLoc(code), p = loc ? null : findProd(code);
+  const say = (text, kind) => { scan.msg = { text, kind }; beep(kind !== 'err'); };
+  if (!loc && !p) say(`Código no reconocido: "${code}". Regístralo en el producto (campo código de barras) o revisa la etiqueta.`, 'err');
+  else if (loc) {
+    scan.loc = loc; ui.sel = loc.r.id;
+    if (ui.mode === 'query') {
+      const items = placementsAt(loc.r, loc.li).map(x => `${prod(x.productId).sku} × ${x.boxes}`).join(', ');
+      say(`${locCode(loc.r, loc.li)}: ${items || 'vacío'}. Libre ${Math.round(loc.r.w - usedWidth(loc.r, loc.li))} de ${loc.r.w} cm.`, 'info');
+    } else if (scan.pending) {
+      const pp = scan.pending; scan.pending = null;
+      const res = ui.mode === 'in' ? addBoxes(loc.r.id, loc.li, pp.id, ui.sq, 'escaneo') : removeBoxes(loc.r.id, loc.li, pp.id, ui.sq, 'escaneo');
+      say(res.msg, res.ok ? 'ok' : 'err');
+    } else say(`Ubicación ${locCode(loc.r, loc.li)} activa. Escanea los productos (${ui.sq} caja${ui.sq > 1 ? 's' : ''} por lectura).`, 'info');
+  } else {
+    ui.hl = p.id;
+    const pls = S.placements.filter(x => x.productId === p.id);
+    if (ui.mode === 'query') {
+      say(`${p.sku} — ${p.name}: ${pls.map(x => `${locCode(rack(x.rackId), x.level)} (${x.boxes})`).join(', ') || 'sin stock ubicado'}`, 'info');
+    } else if (scan.loc) {
+      const res = ui.mode === 'in' ? addBoxes(scan.loc.r.id, scan.loc.li, p.id, ui.sq, 'escaneo') : removeBoxes(scan.loc.r.id, scan.loc.li, p.id, ui.sq, 'escaneo');
+      say(res.msg, res.ok ? 'ok' : 'err');
+    } else if (ui.mode === 'out' && pls.length === 1) {
+      const res = removeBoxes(pls[0].rackId, pls[0].level, p.id, ui.sq, 'escaneo'); say(res.msg, res.ok ? 'ok' : 'err');
+    } else if (ui.mode === 'out' && !pls.length) say(`No hay stock ubicado de ${p.sku}.`, 'err');
+    else {
+      scan.pending = p;
+      say(ui.mode === 'in' ? `${p.sku} leído. Ahora escanea la ubicación de destino.`
+        : `${p.sku} está en ${pls.map(x => locCode(rack(x.rackId), x.level)).join(', ')}. Escanea la ubicación de donde lo sacas.`, 'info');
+    }
+  }
+  save(); renderAll();
+  $('#scan')?.focus();
+}
+
+function scanPane() {
+  const m = scan.msg, l = scan.loc;
+  const fmtT = t => new Date(t).toLocaleString('es-CL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const moves = S.moves.slice(0, 15).map(v => {
+    const p = prod(v.productId), r = rack(v.rackId);
+    return `<div class="mv"><span style="color:#888">${fmtT(v.t)}</span><span class="${v.type}">${v.type === 'in' ? '+' : '−'}${v.boxes}</span><span>${esc(p?.sku ?? '?')}</span><span>${r ? locCode(r, v.level) : '?'}</span></div>`;
+  }).join('') || '<p class="help">Sin movimientos aún.</p>';
+  return `<h2>Escanear</h2>
+  <p class="help">Funciona con pistola lectora USB o Bluetooth (se comporta como teclado y termina con Enter). Con la pestaña abierta puedes escanear aunque el cursor no esté en el campo.</p>
+  <div class="seg">${[['in', 'Entrada'], ['out', 'Salida'], ['query', 'Consultar']].map(([k, t]) => `<button data-mode="${k}" class="${ui.mode === k ? 'on' : ''}">${t}</button>`).join('')}</div>
+  <input id="scan" class="scan" placeholder="Escanea o escribe un código y Enter" autocomplete="off">
+  ${ui.mode !== 'query' ? `<label>Cajas por lectura<input id="sq" type="number" min="1" value="${ui.sq}"></label>` : ''}
+  ${m ? `<div class="msg ${m.kind}">${esc(m.text)}</div>` : `<div class="msg info">${ui.mode === 'in' ? 'Escanea la ubicación y luego los productos (o al revés).' : ui.mode === 'out' ? 'Escanea el producto que sale; si está en varias ubicaciones te pedirá la ubicación.' : 'Escanea una ubicación para ver qué tiene, o un producto para ver dónde está.'}</div>`}
+  <div class="state">
+    <span>Ubicación activa: <b>${l ? locCode(l.r, l.li) : '—'}</b> ${l ? '<button id="sclr" style="padding:0 6px;font-size:11px">soltar</button>' : ''}</span>
+    <span>Producto pendiente: <b>${scan.pending ? esc(scan.pending.sku) : '—'}</b></span>
+  </div>
+  ${'BarcodeDetector' in window ? '<div class="actions"><button id="camgo">Escanear con cámara</button></div>' : '<p class="help">Para escanear con la cámara usa Chrome en un celular Android; en este equipo usa la pistola lectora.</p>'}
+  <h3>Últimos movimientos</h3>${moves}
+  <h3>Imprimir etiquetas</h3>
+  <div class="grid">
+    <label>Qué imprimir<select id="lbk">
+      <option value="locs" ${ui.lbKind === 'locs' ? 'selected' : ''}>Ubicaciones (cada nivel)</option>
+      <option value="prods" ${ui.lbKind === 'prods' ? 'selected' : ''}>Productos (SKU / EAN)</option></select></label>
+    <label>Formato<select id="lbf">
+      <option value="a4" ${ui.lbFmt === 'a4' ? 'selected' : ''}>Hoja carta/A4 (63×38 mm)</option>
+      <option value="thermal" ${ui.lbFmt === 'thermal' ? 'selected' : ''}>Impresora térmica 100×50 mm</option></select></label>
+    ${ui.lbKind === 'locs' ? `<label class="wide">Rack<select id="lbr"><option value="">Todos los racks</option>${S.racks.map(r => `<option value="${r.id}" ${ui.lbRack === r.id ? 'selected' : ''}>${esc(r.code)}</option>`).join('')}</select></label>` : ''}
+  </div>
+  <div class="actions"><button class="pri" id="lbgo">Ver e imprimir etiquetas</button></div>`;
+}
+
+function openLabels() {
+  const fmt = ui.lbFmt, items = [];
+  if (ui.lbKind === 'locs') {
+    for (const r of S.racks.filter(r => !ui.lbRack || r.id === ui.lbRack))
+      levelHeights(r).forEach((h, li) => { const c = locCode(r, li); items.push({ big: c, sm: `${zone(r.zoneId)?.name ?? ''} · nivel ${li + 1} · alto ${h} cm`, code: plain(c) }); });
+  } else {
+    for (const p of S.products) items.push({ big: p.sku, sm: `${p.name} · ${p.units} u/caja`, code: prodCode(p) });
+  }
+  if (!items.length) return alert('No hay nada que imprimir.');
+  $('#lbpage')?.remove();
+  document.head.insertAdjacentHTML('beforeend', `<style id="lbpage">@media print{@page{${fmt === 'thermal' ? 'size:100mm 50mm;margin:0' : 'margin:8mm'}}}</style>`);
+  $('#labels').innerHTML = `<div class="lbbar"><b>${items.length} etiquetas</b><span class="help" style="margin:0">Imprime al 100% (sin "ajustar a página").</span><span style="flex:1"></span><button class="pri" id="lbprint">Imprimir</button><button id="lbclose">Cerrar</button></div>
+    <div class="sheet ${fmt}">${items.map(it => `<div class="lb ${fmt}"><div class="big">${esc(it.big)}</div><div class="sm">${esc(it.sm)}</div>${code128(it.code)}<div class="hr">${esc(it.code)}</div></div>`).join('')}</div>`;
+  $('#labels').classList.add('open');
+}
+
+// Cámara (BarcodeDetector: Chrome Android / ChromeOS / macOS)
+let camStream = null, camTimer = null;
+async function startCam() {
+  try {
+    const det = new BarcodeDetector();
+    camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    const v = $('#cam'); v.srcObject = camStream; $('#camBox').hidden = false; await v.play();
+    let last = '', lastT = 0;
+    camTimer = setInterval(async () => {
+      const r = await det.detect(v).catch(() => []);
+      const c = r[0]?.rawValue;
+      if (c && (c !== last || Date.now() - lastT > 2500)) { last = c; lastT = Date.now(); handleScan(c); }
+    }, 250);
+  } catch (e) { stopCam(); alert('No se pudo abrir la cámara: ' + e.message + '\n(Necesita https o localhost y permiso de cámara.)'); }
+}
+function stopCam() { clearInterval(camTimer); camStream?.getTracks().forEach(t => t.stop()); camStream = null; $('#camBox').hidden = true; }
+
+function invPane() {
+  return `<h2>Inventario por ubicación</h2><p class="help">Busca por SKU, nombre o categoría. Clic en una ubicación para verla en el plano.</p>
+  <input id="iq" placeholder="Buscar… (ej. narcotest, ALC-D)" value="${esc(ui.q)}" style="width:100%">
+  <div id="ires">${invResults()}</div>`;
+}
+function invResults() {
+  const q = ui.q.toLowerCase();
+  const ps = S.products.filter(p => !q || `${p.sku} ${p.name} ${p.cat}`.toLowerCase().includes(q));
+  return ps.map(p => {
+    const pls = S.placements.filter(x => x.productId === p.id);
+    const tot = pls.reduce((s, x) => s + x.boxes, 0);
+    return `<div class="item ${ui.hl === p.id ? 'on' : ''}" data-hl="${p.id}"><span class="dot" style="background:${CATS[p.cat] || '#999'}"></span><b>${esc(p.sku)}</b> ${esc(p.name)}
+      <small>Total: ${tot} cajas · ${tot * p.units} unidades</small>
+      ${pls.map(x => { const r = rack(x.rackId); return `<div class="pl"><a data-goto="${r.id}">${locCode(r, x.level)}</a> ${x.boxes} cajas
+        <button data-adj="${x.id}|-1">−</button><button data-adj="${x.id}|1">+</button><button class="danger" data-rm="${x.id}">Quitar</button></div>`; }).join('') || '<small class="warn">Sin ubicar</small>'}
+    </div>`;
+  }).join('') || '<p class="help">Sin resultados.</p>';
+}
+
+function dataPane() {
+  const bg = S.bg || {};
+  return `<h2>Datos y plano escaneado</h2>
+  <h3>Plano de fondo (del escaneo)</h3>
+  <p class="help">Exporta el plano 2D desde la app de escaneo (Polycam, magicplan, RoomPlan, etc.) como imagen y cárgalo aquí. Indica cuánto mide en la realidad el ancho de la imagen para que quede a escala, y luego dibuja las zonas encima.</p>
+  <input type="file" id="bgfile" accept="image/*">
+  <div class="grid" style="margin-top:8px">
+    <label>Ancho real de la imagen (cm)<input id="bgw" type="number" value="${bg.w || 1150}"></label>
+    <label>Opacidad (0–1)<input id="bgop" type="number" step="0.1" min="0" max="1" value="${bg.op ?? .5}"></label>
+    <label>Desplazar X (cm)<input id="bgx" type="number" value="${bg.x || 0}"></label>
+    <label>Desplazar Y (cm)<input id="bgy" type="number" value="${bg.y || 0}"></label>
+  </div>
+  <div class="actions"><button id="bgapply" ${bg.src ? '' : 'disabled'}>Aplicar</button><button class="danger" id="bgdel" ${bg.src ? '' : 'disabled'}>Quitar plano</button></div>
+  <h3>Respaldo</h3>
+  <div class="actions"><button id="exjson">Exportar JSON</button><label style="display:inline-flex"><button id="imjsonb">Importar JSON</button><input type="file" id="imjson" accept=".json" hidden></label><button id="excsv">Exportar ubicaciones (CSV)</button><button id="exmov">Exportar movimientos (CSV)</button></div>
+  <div class="actions"><button id="reset">Cargar ejemplo</button><button class="danger" id="clear">Borrar todo</button></div>
+  <h3>Cómo medir</h3>
+  <ol class="guide">
+    <li><b>Casona:</b> escanear cada pieza con un celular con LiDAR (iPhone Pro / iPad Pro) usando una app tipo Polycam o magicplan, o medir con un medidor láser. Anotar ancho y largo de cada pieza.</li>
+    <li><b>Racks:</b> medidor láser o huincha: frente, profundidad y la altura libre de cada nivel (de bandeja a bandeja). Anotar la carga máxima que indica el fabricante.</li>
+    <li><b>Productos:</b> medir la caja master/display (largo × ancho × alto), pesarla y contar unidades por caja. Muchas fichas del proveedor ya traen estos datos.</li>
+    <li>Ubicar en el plano 2D arrastrando cada rack hasta su posición real; el sistema marca en rojo los racks que chocan o salen de la pieza.</li>
+  </ol>`;
+}
+
+function renderPane() {
+  $('#tabs').innerHTML = TABS.map(([k, t]) => `<button data-tab="${k}" class="${ui.tab === k ? 'on' : ''}">${t}</button>`).join('');
+  const p = $('#pane');
+  p.innerHTML = ENT[ui.tab] ? entityPane(ui.tab) : ui.tab === 'scan' ? scanPane() : ui.tab === 'place' ? placePane() : ui.tab === 'inv' ? invPane() : dataPane();
+}
+
+// ---------- Detalle de rack ----------
+function renderDetail() {
+  const d = $('#detail'), r = rack(ui.sel);
+  if (!r) { d.hidden = true; return; }
+  d.hidden = false;
+  const hs = levelHeights(r), pr = problems().get(r.id);
+  let lv = '';
+  for (let li = hs.length - 1; li >= 0; li--) {
+    const occ = levelOcc(r, li), kg = usedKg(r, li);
+    const items = placementsAt(r, li).map(x => { const p = prod(x.productId); return `<div><span class="dot" style="background:${CATS[p.cat] || '#999'}"></span>${esc(p.sku)} · ${x.boxes} cajas (${x.boxes * p.units} u)</div>`; }).join('');
+    lv += `<div class="lvl"><b>${locCode(r, li)}</b> · alto libre ${hs[li]} cm · ${Math.round(kg)}${r.kg ? `/${r.kg}` : ''} kg
+      <div class="bar"><i style="width:${occ * 100}%;background:${occColor(occ)}"></i></div>${items || '<span style="color:#999">vacío</span>'}</div>`;
+  }
+  d.innerHTML = `<div class="dh"><b>${esc(r.code)}</b><button data-close>×</button></div>
+    <p class="help">${esc(zone(r.zoneId)?.name)} · ${r.w}×${r.d}×${Math.round(rackHeight(r))} cm · pos. ${r.x}, ${r.y} · ocupación ${Math.round(rackOcc(r) * 100)}%</p>
+    ${pr ? `<p class="bad" style="font-size:12px">⚠ ${esc(pr.join(', '))}</p>` : ''}${lv}
+    <div class="actions"><button data-editrack="${r.id}">Editar rack</button><button data-placehere="${r.id}">Ubicar aquí</button></div>`;
+}
+
+// ---------- Plano 2D ----------
+const svg = $('#v2');
+function bounds() {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const ext = (a, b, c, d) => { x0 = Math.min(x0, a); y0 = Math.min(y0, b); x1 = Math.max(x1, c); y1 = Math.max(y1, d); };
+  S.zones.forEach(z => ext(z.x, z.y, z.x + z.w, z.y + z.d));
+  if (S.bg?.src) ext(S.bg.x, S.bg.y, S.bg.x + S.bg.w, S.bg.y + S.bg.w * S.bg.ratio);
+  if (x0 === Infinity) return { x0: 0, y0: 0, x1: 1000, y1: 600 };
+  return { x0, y0, x1, y1 };
+}
+function render2D() {
+  const b = bounds(), W = b.x1 - b.x0, H = b.y1 - b.y0, pad = Math.max(W, H) * .06 + 20, fs = Math.max(W, H) / 75;
+  svg.setAttribute('viewBox', [b.x0 - pad, b.y0 - pad, W + 2 * pad, H + 2 * pad].join(' '));
+  const pr = problems();
+  let h = `<defs><pattern id="g1" width="100" height="100" patternUnits="userSpaceOnUse"><path d="M100 0H0V100" fill="none" stroke="#e3e7ec" stroke-width="1" vector-effect="non-scaling-stroke"/></pattern></defs>
+  <rect x="${b.x0 - pad}" y="${b.y0 - pad}" width="${W + 2 * pad}" height="${H + 2 * pad}" fill="url(#g1)"/>`;
+  if (S.bg?.src) h += `<image href="${S.bg.src}" x="${S.bg.x}" y="${S.bg.y}" width="${S.bg.w}" height="${S.bg.w * S.bg.ratio}" opacity="${S.bg.op}" preserveAspectRatio="none"/>`;
+  for (const z of S.zones) {
+    h += `<rect x="${z.x}" y="${z.y}" width="${z.w}" height="${z.d}" fill="rgba(255,255,255,${S.bg?.src ? .25 : .8})" stroke="#64748b" stroke-width="2.5" vector-effect="non-scaling-stroke"/>
+    <text x="${z.x + 8}" y="${z.y + z.d - 8}" font-size="${fs}" fill="#64748b">${esc(z.name)} · ${z.w}×${z.d}</text>`;
+  }
+  for (const r of S.racks) {
+    const [gx, gy] = gpos(r), [fw, fd] = foot(r), occ = rackOcc(r);
+    const sel = ui.sel === r.id, hl = ui.hl && S.placements.some(x => x.rackId === r.id && x.productId === ui.hl), bad = pr.has(r.id);
+    const stroke = bad ? '#cf222e' : sel ? '#1f6feb' : hl ? '#e8590c' : '#374151';
+    h += `<g data-rack="${r.id}" style="cursor:move"><rect x="${gx}" y="${gy}" width="${fw}" height="${fd}" fill="${occColor(occ)}" stroke="${stroke}" stroke-width="${sel || hl || bad ? 3.5 : 1.5}" vector-effect="non-scaling-stroke" ${bad ? 'stroke-dasharray="6 3"' : ''}/>
+      <text x="${gx + fw / 2}" y="${gy + fd / 2}" font-size="${Math.min(fs * 1.1, Math.min(fw, fd) * .45)}" text-anchor="middle" dominant-baseline="central" font-weight="600" fill="#111" ${Number(r.rot) === 90 ? `transform="rotate(-90 ${gx + fw / 2} ${gy + fd / 2})"` : ''}>${esc(r.code)}</text></g>`;
+  }
+  const sx = b.x0, sy = b.y1 + pad * .55;
+  h += `<line x1="${sx}" y1="${sy}" x2="${sx + 100}" y2="${sy}" stroke="#111" stroke-width="3" vector-effect="non-scaling-stroke"/><text x="${sx + 110}" y="${sy}" font-size="${fs}" dominant-baseline="central">1 m</text>`;
+  svg.innerHTML = h;
+}
+let drag = null;
+const snap = v => Math.round(v / 5) * 5;
+function svgPt(e) { const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); }
+svg.addEventListener('pointerdown', e => {
+  const g = e.target.closest('[data-rack]');
+  if (!g) { selectRack(null); return; }
+  const r = rack(g.dataset.rack);
+  drag = { r, p0: svgPt(e), x0: r.x, y0: r.y, moved: false };
+  svg.setPointerCapture(e.pointerId);
+  selectRack(r.id);
+});
+svg.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const r = drag.r, z = zone(r.zoneId), p = svgPt(e), [fw, fd] = foot(r);
+  let nx = snap(drag.x0 + p.x - drag.p0.x), ny = snap(drag.y0 + p.y - drag.p0.y);
+  if (z) { nx = Math.min(Math.max(0, nx), Math.max(0, z.w - fw)); ny = Math.min(Math.max(0, ny), Math.max(0, z.d - fd)); }
+  if (nx !== r.x || ny !== r.y) { r.x = nx; r.y = ny; drag.moved = true; render2D(); renderDetail(); }
+});
+svg.addEventListener('pointerup', () => { if (drag?.moved) { save(); renderPane(); } drag = null; });
+
+// ---------- Vista 3D ----------
+let T = null;
+function ensure3D() {
+  if (T) return T;
+  const el = $('#v3');
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  el.appendChild(renderer.domElement);
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(0xeef1f5);
+  const camera = new THREE.PerspectiveCamera(45, 1, 5, 50000);
+  const controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true;
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f99, 1.3));
+  const dl = new THREE.DirectionalLight(0xffffff, 1.3); dl.position.set(800, 2000, 1200); scene.add(dl);
+  const root = new THREE.Group(); scene.add(root);
+  const resize = () => { const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return; renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); };
+  new ResizeObserver(resize).observe(el);
+  renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+  const ray = new THREE.Raycaster(), m = new THREE.Vector2(); let down = null;
+  renderer.domElement.addEventListener('pointerdown', e => down = [e.clientX, e.clientY]);
+  renderer.domElement.addEventListener('pointerup', e => {
+    if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
+    const rc = renderer.domElement.getBoundingClientRect();
+    m.set(((e.clientX - rc.left) / rc.width) * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1);
+    ray.setFromCamera(m, camera);
+    const hit = ray.intersectObjects(root.children, true).find(h => h.object.isMesh);
+    selectRack(hit ? findRack(hit.object) : null);
+  });
+  T = { renderer, camera, controls, root, framed: false };
+  return T;
+}
+function findRack(o) { while (o) { if (o.userData.rackId) return o.userData.rackId; o = o.parent; } return null; }
+function label(text, size) {
+  const c = document.createElement('canvas'), ctx = c.getContext('2d'); ctx.font = 'bold 44px system-ui';
+  const w = Math.ceil(ctx.measureText(text).width) + 24; c.width = w; c.height = 60;
+  ctx.font = 'bold 44px system-ui'; ctx.fillStyle = 'rgba(255,255,255,.88)'; ctx.fillRect(0, 0, w, 60);
+  ctx.fillStyle = '#1d2430'; ctx.textBaseline = 'middle'; ctx.fillText(text, 12, 32);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false })); s.scale.set(size * w / 60, size, 1); s.renderOrder = 10;
+  return s;
+}
+const mesh = (w, h, d, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); return m; };
+function build3D() {
+  const t = ensure3D(), root = t.root;
+  root.traverse(o => { o.geometry?.dispose(); if (o.material) { o.material.map?.dispose(); o.material.dispose(); } });
+  root.clear();
+  const floorMat = new THREE.MeshStandardMaterial({ color: 0xffffff }), wallMat = new THREE.LineBasicMaterial({ color: 0x7b8594 });
+  for (const z of S.zones) {
+    const f = new THREE.Mesh(new THREE.PlaneGeometry(z.w, z.d), floorMat); f.rotation.x = -Math.PI / 2; f.position.set(z.x + z.w / 2, 0, z.y + z.d / 2); root.add(f);
+    const wl = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(z.w, WALL, z.d)), wallMat); wl.position.set(z.x + z.w / 2, WALL / 2, z.y + z.d / 2); root.add(wl);
+    const lb = label(z.name, 28); lb.position.set(z.x + z.w / 2, WALL + 30, z.y + z.d / 2); root.add(lb);
+  }
+  for (const r of S.racks) {
+    const g = new THREE.Group(); g.userData.rackId = r.id;
+    const hs = levelHeights(r), H = rackHeight(r), sh = r.shelfT, sel = ui.sel === r.id;
+    const frame = new THREE.MeshStandardMaterial({ color: sel ? 0x1f6feb : 0x4b5563 });
+    const shelf = new THREE.MeshStandardMaterial({ color: sel ? 0xa9c8ff : 0xc0c6ce });
+    for (const [px, pz] of [[2, 2], [r.w - 2, 2], [2, r.d - 2], [r.w - 2, r.d - 2]]) g.add(mesh(4, H, 4, frame, px, H / 2, pz));
+    for (let i = 0; i <= hs.length; i++) { const y = i === hs.length ? H - sh : levelBase(r, i) - sh; g.add(mesh(r.w, sh, r.d, shelf, r.w / 2, y + sh / 2, r.d / 2)); }
+    hs.forEach((_, li) => {
+      let u0 = 0; const floorY = levelBase(r, li);
+      for (const x of placementsAt(r, li)) {
+        const p = prod(x.productId), o = orientFor(r, li, p); if (!o) continue;
+        const dim = ui.hl && ui.hl !== p.id;
+        const mat = new THREE.MeshStandardMaterial({ color: CATS[p.cat] || '#999', transparent: dim, opacity: dim ? .18 : 1, emissive: ui.hl === p.id ? 0x332200 : 0 });
+        const im = new THREE.InstancedMesh(new THREE.BoxGeometry(o.colW - .8, p.h - .8, o.depthB - .8), mat, x.boxes);
+        const M = new THREE.Matrix4();
+        for (let k = 0; k < x.boxes; k++) {
+          const col = Math.floor(k / o.perCol), rem = k % o.perCol, layer = Math.floor(rem / o.rows), row = rem % o.rows;
+          M.makeTranslation(u0 + col * o.colW + o.colW / 2, floorY + layer * p.h + p.h / 2, r.d - (row * o.depthB + o.depthB / 2));
+          im.setMatrixAt(k, M);
+        }
+        g.add(im); u0 += Math.ceil(x.boxes / o.perCol) * o.colW;
+      }
+    });
+    const [gx, gy] = gpos(r), [fw, fd] = foot(r);
+    if (Number(r.rot) === 90) { g.rotation.y = -Math.PI / 2; g.position.set(gx + r.d, 0, gy); } else g.position.set(gx, 0, gy);
+    root.add(g);
+    const lb = label(r.code, 18); lb.position.set(gx + fw / 2, H + 18, gy + fd / 2); root.add(lb);
+  }
+  if (!t.framed) { frame3D(); t.framed = true; }
+}
+function frame3D() {
+  if (!T) return;
+  const b = bounds(), cx = (b.x0 + b.x1) / 2, cz = (b.y0 + b.y1) / 2;
+  const el = $('#v3'), aspect = (el.clientWidth || 1) / (el.clientHeight || 1);
+  const tan = Math.tan(THREE.MathUtils.degToRad(T.camera.fov / 2));
+  // distancia para que quepa todo el plano tanto en ancho como en alto de la ventana
+  const dist = 1.25 * Math.max((b.y1 - b.y0 + WALL) / (2 * tan), (b.x1 - b.x0) / (2 * tan * aspect));
+  T.camera.aspect = aspect; T.camera.updateProjectionMatrix();
+  T.camera.position.set(cx, dist * .75, cz + dist * .65); T.controls.target.set(cx, 0, cz); T.controls.update();
+}
+
+// ---------- Orquestación ----------
+function renderView() {
+  $('#v2').style.display = ui.view === '2d' ? '' : 'none';
+  $('#v3').hidden = ui.view !== '3d';
+  $('#b2d').className = ui.view === '2d' ? 'pri' : ''; $('#b3d').className = ui.view === '3d' ? 'pri' : '';
+  if (ui.view === '2d') render2D();
+  else if (THREE) build3D();
+  else loadThree().then(ok => {
+    if (ok) { if (ui.view === '3d') build3D(); }
+    else $('#v3').innerHTML = '<p class="help" style="padding:20px">La vista 3D necesita internet la primera vez (descarga la librería three.js). El plano 2D funciona sin conexión.</p>';
+  });
+}
+function renderAll() { renderPane(); renderView(); renderDetail(); }
+function selectRack(id) {
+  ui.sel = id;
+  if (id && ui.tab === 'racks') editing.racks = id;
+  renderView(); renderDetail(); if (ui.tab === 'racks') renderPane();
+}
+let tt; function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), 2200); }
+$('#legend').innerHTML = Object.entries(CATS).map(([c, col]) => `<span><span class="dot" style="background:${col}"></span>${c}</span>`).join('') +
+  ` <span>· Ocupación: <span class="dot" style="background:${occColor(.3)}"></span>&lt;60% <span class="dot" style="background:${occColor(.7)}"></span>&lt;90% <span class="dot" style="background:${occColor(1)}"></span>lleno</span>`;
+
+$('#b2d').onclick = () => { ui.view = '2d'; renderView(); };
+$('#b3d').onclick = () => { ui.view = '3d'; renderView(); };
+$('#bframe').onclick = () => { if (ui.view === '3d') frame3D(); else render2D(); };
+
+function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('button,[data-edit],[data-hl],[data-goto],[data-tab]'); if (!t) return;
+  const d = t.dataset;
+  if (d.tab) { ui.tab = d.tab; renderPane(); $('#scan')?.focus(); return; }
+  if (d.edit) { const k = $('#ef').dataset.kind; editing[k] = d.edit; if (k === 'racks') { ui.sel = d.edit; renderView(); renderDetail(); } renderPane(); return; }
+  if (d.goto) { selectRack(d.goto); return; }
+  if (d.adj) {
+    const [id, dlt] = d.adj.split('|'), x = S.placements.find(p => p.id === id); const r = rack(x.rackId), p = prod(x.productId);
+    const res = Number(dlt) > 0 ? addBoxes(r.id, x.level, p.id, 1) : removeBoxes(r.id, x.level, p.id, 1);
+    if (!res.ok) return toast(res.msg);
+    commit(); return;
+  }
+  if (d.rm) {
+    const x = S.placements.find(q => q.id === d.rm);
+    if (x && confirm('¿Quitar esta ubicación del inventario?')) { removeBoxes(x.rackId, x.level, x.productId, x.boxes); commit(); }
+    return;
+  }
+  if (d.mode) { ui.mode = d.mode; scan.pending = null; scan.msg = null; if (d.mode === 'query') scan.loc = null; renderPane(); $('#scan')?.focus(); return; }
+  if (d.hl) { ui.hl = ui.hl === d.hl ? null : d.hl; renderView(); $('#ires').innerHTML = invResults(); return; }
+  if (d.assign) { const [rid, li, n] = d.assign.split('|'); assign(rid, Number(li), ui.up, Number(n)); return; }
+  if ('close' in d) { selectRack(null); return; }
+  if (d.editrack) { ui.tab = 'racks'; editing.racks = d.editrack; renderPane(); return; }
+  if (d.placehere) { ui.tab = 'place'; ui.ur = d.placehere; ui.ul = 0; renderPane(); return; }
+  switch (t.id) {
+    case 'efsave': saveEntity(); break;
+    case 'efnew': editing[$('#ef').dataset.kind] = null; renderPane(); break;
+    case 'efdel': deleteEntity(); break;
+    case 'usug': ui.sugOn = true; renderPane(); break;
+    case 'uman': assign(ui.ur, ui.ul, ui.up, qtyBoxes(prod(ui.up))); break;
+    case 'exjson': download('bodega3d-respaldo.json', JSON.stringify(S, null, 1), 'application/json'); break;
+    case 'imjsonb': $('#imjson').click(); break;
+    case 'excsv': {
+      const rows = [['Ubicacion', 'Zona', 'SKU', 'Producto', 'Categoria', 'Cajas', 'Unidades']];
+      for (const x of S.placements) { const r = rack(x.rackId), p = prod(x.productId); rows.push([locCode(r, x.level), zone(r.zoneId)?.name, p.sku, p.name, p.cat, x.boxes, x.boxes * p.units]); }
+      download('ubicaciones.csv', '﻿' + rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n'), 'text/csv');
+      break;
+    }
+    case 'exmov': {
+      const rows = [['Fecha', 'Tipo', 'SKU', 'Producto', 'Ubicacion', 'Cajas', 'Unidades', 'Via']];
+      for (const v of S.moves) { const p = prod(v.productId), r = rack(v.rackId); rows.push([new Date(v.t).toLocaleString('es-CL'), v.type === 'in' ? 'Entrada' : 'Salida', p?.sku, p?.name, r ? locCode(r, v.level) : '', v.boxes, v.boxes * (p?.units || 0), v.via]); }
+      download('movimientos.csv', '﻿' + rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n'), 'text/csv');
+      break;
+    }
+    case 'sclr': scan.loc = null; scan.pending = null; renderPane(); $('#scan')?.focus(); break;
+    case 'camgo': startCam(); break;
+    case 'camstop': stopCam(); break;
+    case 'lbgo': openLabels(); break;
+    case 'lbprint': window.print(); break;
+    case 'lbclose': $('#labels').classList.remove('open'); break;
+    case 'reset': if (confirm('¿Reemplazar todo con los datos de ejemplo?')) { S = seed(); ui.sel = ui.hl = null; Object.keys(editing).forEach(k => editing[k] = null); if (T) T.framed = false; commit(); } break;
+    case 'clear': if (confirm('¿Borrar TODOS los datos? Exporta un respaldo antes.')) { S = { zones: [], racks: [], products: [], placements: [], bg: null, moves: [] }; ui.sel = ui.hl = null; Object.keys(editing).forEach(k => editing[k] = null); commit(); } break;
+    case 'bgapply': Object.assign(S.bg, { w: +$('#bgw').value || S.bg.w, op: +$('#bgop').value, x: +$('#bgx').value || 0, y: +$('#bgy').value || 0 }); commit(); break;
+    case 'bgdel': S.bg = null; commit(); break;
+  }
+});
+document.addEventListener('change', e => {
+  const id = e.target.id;
+  if (id === 'up') { ui.up = e.target.value; ui.sugOn = false; renderPane(); }
+  else if (id === 'uq') { ui.uq = Math.max(1, +e.target.value || 1); renderPane(); }
+  else if (id === 'uu') { ui.uu = e.target.value; renderPane(); }
+  else if (id === 'ur') { ui.ur = e.target.value; ui.ul = 0; renderPane(); }
+  else if (id === 'ul') { ui.ul = +e.target.value; renderPane(); }
+  else if (id === 'sq') { ui.sq = Math.max(1, Math.floor(+e.target.value) || 1); }
+  else if (id === 'lbk') { ui.lbKind = e.target.value; renderPane(); }
+  else if (id === 'lbf') { ui.lbFmt = e.target.value; }
+  else if (id === 'lbr') { ui.lbRack = e.target.value; }
+  else if (id === 'bgfile' && e.target.files[0]) {
+    const fr = new FileReader();
+    fr.onload = () => { const img = new Image(); img.onload = () => { S.bg = { src: fr.result, ratio: img.naturalHeight / img.naturalWidth, w: +$('#bgw').value || 1000, op: +$('#bgop').value || .5, x: +$('#bgx').value || 0, y: +$('#bgy').value || 0 }; commit(); toast('Plano cargado'); }; img.src = fr.result; };
+    fr.readAsDataURL(e.target.files[0]);
+  } else if (id === 'imjson' && e.target.files[0]) {
+    e.target.files[0].text().then(txt => {
+      try { const d = JSON.parse(txt); if (!Array.isArray(d.zones) || !Array.isArray(d.racks)) throw 0; S = { products: [], placements: [], bg: null, moves: [], ...d }; if (T) T.framed = false; commit(); toast('Datos importados'); }
+      catch { alert('Archivo no válido.'); }
+    });
+  }
+});
+document.addEventListener('input', e => { if (e.target.id === 'iq') { ui.q = e.target.value; $('#ires').innerHTML = invResults(); } });
+
+// Lectura de pistola: Enter en el campo, o captura global si la pestaña Escanear está abierta y no se escribe en otro campo.
+let kbuf = '', kT = 0;
+document.addEventListener('keydown', e => {
+  if (e.target.id === 'scan' && e.key === 'Enter') { e.preventDefault(); const v = e.target.value; e.target.value = ''; handleScan(v); return; }
+  if (ui.tab !== 'scan' || $('#labels').classList.contains('open') || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  if (Date.now() - kT > 300) kbuf = '';
+  kT = Date.now();
+  if (e.key === 'Enter') { if (kbuf) { e.preventDefault(); const v = kbuf; kbuf = ''; handleScan(v); } }
+  else if (e.key.length === 1) kbuf += e.key;
+});
+
+renderAll();
+</script>
+</body>
+</html>

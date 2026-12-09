@@ -1,0 +1,74 @@
+name: Compilar (sin firma)
+
+# Compila Bodega 3D en un Mac de GitHub para comprobar que el código está bien.
+# No necesita claves de Apple.
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    paths:
+      - .github/workflows/build.yml
+      - Bodega/**
+      - Bodega.xcodeproj/**
+      - Config/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Compilar para iPhone
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v5
+
+      - name: Elegir el Xcode más nuevo
+        run: |
+          echo "Xcode instalados:"; ls -d /Applications/Xcode*.app
+          x=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)
+          echo "DEVELOPER_DIR=$x/Contents/Developer" >> "$GITHUB_ENV"
+          echo "Usando $x"
+          DEVELOPER_DIR="$x/Contents/Developer" xcodebuild -version
+
+      - name: Compilar
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project Bodega.xcodeproj \
+            -scheme Bodega \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            build 2>&1 | tee "$RUNNER_TEMP/build.log" | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" "$RUNNER_TEMP/build.log"
+
+      - name: Mostrar los errores completos
+        if: failure()
+        run: |
+          grep -B2 -A6 "error:" "$RUNNER_TEMP/build.log" | head -300 || tail -200 "$RUNNER_TEMP/build.log"
+          python3 - "$RUNNER_TEMP/build.log" "$GITHUB_WORKSPACE/" <<'PY'
+          import re, sys
+          log, root = open(sys.argv[1], errors="replace").read(), sys.argv[2]
+          seen, out = set(), []
+          for m in re.finditer(r"^(/\S+?\.swift):(\d+):(\d+): error: (.*)$", log, re.M):
+              key = m.group(0)
+              if key in seen:
+                  continue
+              seen.add(key)
+              out.append(f"{m.group(1).replace(root, '')}:{m.group(2)}:{m.group(3)}: {m.group(4)}")
+          if not out:
+              out = [l for l in log.splitlines() if "error" in l.lower()][-40:] or log.splitlines()[-40:]
+          msg = "%0A".join(s.replace("%", "%25").replace("\r", "") for s in out[:80])
+          print(f"::error title=Errores de compilación ({len(out)})::{msg}")
+          PY
