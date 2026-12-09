@@ -1,0 +1,16 @@
+name: Diagnóstico de runners
+
+on:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - run: echo "Linux OK"
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 3
+    steps:
+      - run: sw_vers && echo "Mac OK"
