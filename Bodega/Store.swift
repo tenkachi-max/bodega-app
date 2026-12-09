@@ -255,10 +255,31 @@ final class Store: ObservableObject {
         data.placements.removeAll { ids.contains($0.rackId) }
         data.racks.removeAll { ids.contains($0.id) }
         data.zones.removeAll { $0.id == id }
+        try? FileManager.default.removeItem(at: Store.modelURL(zoneId: id))
     }
 
-    /// Crea una zona con los racks detectados por el escaneo LiDAR.
-    func addScannedRoom(_ res: RoomScanResult, name: String, prefix: String) {
+    // MARK: Modelos 3D de los escaneos (Documentos/escaneos/<zona>.usdz)
+
+    static func modelURL(zoneId: String) -> URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("escaneos", isDirectory: true)
+            .appendingPathComponent("\(zoneId).usdz")
+    }
+
+    func hasModel(zoneId: String) -> Bool { FileManager.default.fileExists(atPath: Store.modelURL(zoneId: zoneId).path) }
+
+    func saveModel(from src: URL, zoneId: String) {
+        let dst = Store.modelURL(zoneId: zoneId)
+        let fm = FileManager.default
+        try? fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? fm.removeItem(at: dst)
+        do { try fm.moveItem(at: src, to: dst) } catch { try? fm.copyItem(at: src, to: dst) }
+        objectWillChange.send()
+    }
+
+    /// Crea una zona con los racks detectados por el escaneo LiDAR. Devuelve el id de la zona.
+    @discardableResult
+    func addScannedRoom(_ res: RoomScanResult, name: String, prefix: String) -> String {
         let bottom = data.zones.map { $0.y + $0.d }.max()
         let zone = Zone(id: Store.uid(), name: name.trimmingCharacters(in: .whitespaces),
                         x: 0, y: bottom.map { $0 + 50 } ?? 0, w: res.w, d: res.d)
@@ -284,5 +305,6 @@ final class Store: ObservableObject {
                 shelfT: shelfT, kg: 0))
         }
         data = newData
+        return zone.id
     }
 }

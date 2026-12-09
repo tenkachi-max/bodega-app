@@ -1,5 +1,6 @@
 import SwiftUI
 import RoomPlan
+import QuickLook
 import simd
 
 // MARK: - Resultado del escaneo convertido a medidas de bodega (cm, plano alineado a los muros)
@@ -20,6 +21,7 @@ struct RoomScanResult: Identifiable {
     var w: Double
     var d: Double
     var racks: [DetectedRack]
+    var modelURL: URL? = nil   // modelo 3D (USDZ) del escaneo, en una carpeta temporal hasta guardar
 }
 
 enum RoomConverter {
@@ -188,10 +190,20 @@ struct RoomScanView: View {
                         Text("Aún no hay piezas.").foregroundStyle(.secondary)
                     }
                     ForEach(store.data.zones) { z in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(z.name).font(.headline)
-                            Text("\(Int(z.w)) × \(Int(z.d)) cm · \(String(format: "%.1f", z.w * z.d / 10_000)) m² · \(store.racks(in: z.id).count) racks")
-                                .font(.caption).foregroundStyle(.secondary)
+                        NavigationLink {
+                            ZoneDetailView(zoneId: z.id)
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(z.name).font(.headline)
+                                    Text("\(Int(z.w)) × \(Int(z.d)) cm · \(String(format: "%.1f", z.w * z.d / 10_000)) m² · \(store.racks(in: z.id).count) racks")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if store.hasModel(zoneId: z.id) {
+                                    Image(systemName: "cube").foregroundStyle(.blue)
+                                }
+                            }
                         }
                     }
                     .onDelete { idx in
@@ -209,7 +221,14 @@ struct RoomScanView: View {
             }
             .onReceive(capture.$result) { room in
                 guard let room else { return }
-                let res = RoomConverter.convert(room)
+                var res = RoomConverter.convert(room)
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent("escaneo-\(res.id.uuidString).usdz")
+                do {
+                    try room.export(to: url, exportOptions: .parametric)
+                    res.modelURL = url
+                } catch {
+                    capture.errorText = "No se pudo crear el modelo 3D: \(error.localizedDescription)"
+                }
                 showCapture = false
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { pending = res }
             }
@@ -223,10 +242,41 @@ struct SaveRoomView: View {
     @State var result: RoomScanResult
     @State var name = ""
     @State var prefix = ""
+    @State var show3D = false
+    @State var fullScreen: URL?
+
+    var planRects: [PlanRect] {
+        result.racks.enumerated().map { i, r in
+            PlanRect(id: r.id.uuidString, x: r.x, y: r.y, w: r.rot90 ? r.d : r.w, h: r.rot90 ? r.w : r.d,
+                     label: "\(i + 1)", active: r.include)
+        }
+    }
 
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Picker("Vista", selection: $show3D) {
+                        Text("Plano").tag(false)
+                        Text("Modelo 3D").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    if show3D, let url = result.modelURL {
+                        Model3DView(url: url).frame(height: 300)
+                        Button { fullScreen = url } label: {
+                            Label("Ver en pantalla completa o en realidad aumentada", systemImage: "arkit")
+                        }
+                    } else if show3D {
+                        Text("No hay modelo 3D de este escaneo.").foregroundStyle(.secondary)
+                    } else {
+                        PlanPreview(roomW: result.w, roomD: result.d, rects: planRects).frame(height: 300)
+                    }
+                } header: {
+                    Text("Vista previa")
+                } footer: {
+                    Text(show3D ? "Arrastra para girar y pellizca para acercar."
+                                : "Cuadrícula de 1 m. Los números corresponden a los racks de la lista; en gris los que no se guardarán.")
+                }
                 Section("Pieza") {
                     TextField("Nombre (ej. Living, Pieza 2)", text: $name)
                     LabeledContent("Ancho", value: "\(Int(result.w)) cm")
@@ -240,10 +290,11 @@ struct SaveRoomView: View {
                         Text("No se detectaron estanterías. Puedes agregarlas después en la app web.")
                             .foregroundStyle(.secondary)
                     }
-                    ForEach($result.racks) { $r in
-                        Toggle(isOn: $r.include) {
+                    ForEach(result.racks.indices, id: \.self) { i in
+                        let r = result.racks[i]
+                        Toggle(isOn: $result.racks[i].include) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Estantería \(Int(r.w)) × \(Int(r.d)) × \(Int(r.h)) cm")
+                                Text("\(i + 1). Estantería \(Int(r.w)) × \(Int(r.d)) × \(Int(r.h)) cm")
                                 Text("Posición \(Int(r.x)), \(Int(r.y)) cm\(r.rot90 ? " · girada 90°" : "")")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
@@ -261,12 +312,14 @@ struct SaveRoomView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Descartar") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Guardar") {
-                        store.addScannedRoom(result, name: name, prefix: prefix)
+                        let zoneId = store.addScannedRoom(result, name: name, prefix: prefix)
+                        if let url = result.modelURL { store.saveModel(from: url, zoneId: zoneId) }
                         dismiss()
                     }
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
+            .quickLookPreview($fullScreen)
         }
     }
 }
