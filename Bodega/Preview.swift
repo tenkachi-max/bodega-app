@@ -100,7 +100,7 @@ struct Model3DView: View {
 struct ZoneDetailView: View {
     @EnvironmentObject var store: Store
     let zoneId: String
-    @State var show3D = false
+    @State var mode = 0          // 0 plano · 1 3D con medidas · 2 escaneo original
     @State var fullScreen: URL?
 
     var body: some View {
@@ -109,14 +109,16 @@ struct ZoneDetailView: View {
             let hasModel = store.hasModel(zoneId: z.id)
             List {
                 Section {
-                    if hasModel {
-                        Picker("Vista", selection: $show3D) {
-                            Text("Plano").tag(false)
-                            Text("Modelo 3D").tag(true)
-                        }
-                        .pickerStyle(.segmented)
+                    Picker("Vista", selection: $mode) {
+                        Text("Plano").tag(0)
+                        Text("3D").tag(1)
+                        if hasModel { Text("Escaneo").tag(2) }
                     }
-                    if show3D && hasModel {
+                    .pickerStyle(.segmented)
+                    if mode == 1 {
+                        WarehouseSceneView(zoneIds: [z.id]).frame(height: 340)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                    } else if mode == 2 && hasModel {
                         Model3DView(url: Store.modelURL(zoneId: z.id)).frame(height: 320)
                         Button { fullScreen = Store.modelURL(zoneId: z.id) } label: {
                             Label("Ver en pantalla completa o en realidad aumentada", systemImage: "arkit")
@@ -130,8 +132,9 @@ struct ZoneDetailView: View {
                         .frame(height: 320)
                     }
                 } footer: {
-                    Text(show3D ? "Modelo del escaneo original. Arrastra para girar y pellizca para acercar."
-                                : "Plano con las medidas actuales (incluye tus correcciones). Cuadrícula de 1 m.")
+                    Text(mode == 1 ? "Armado con las medidas guardadas: racks, niveles y cajas con stock. Arrastra para girar y pellizca para acercar."
+                         : mode == 2 ? "Modelo del escaneo original del LiDAR."
+                         : "Plano con las medidas actuales (incluye tus correcciones). Cuadrícula de 1 m.")
                 }
                 Section("Racks") {
                     if racks.isEmpty { Text("Sin racks").foregroundStyle(.secondary) }

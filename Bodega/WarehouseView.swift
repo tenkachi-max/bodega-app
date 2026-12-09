@@ -9,6 +9,7 @@ func occColor(_ f: Double) -> Color { f == 0 ? .gray.opacity(0.4) : f < 0.6 ? .g
 
 struct WarehouseView: View {
     @EnvironmentObject var store: Store
+    @State var show3D = false
 
     var body: some View {
         NavigationStack {
@@ -35,6 +36,12 @@ struct WarehouseView: View {
             }
             .navigationTitle("Bodega")
             .navigationDestination(for: String.self) { id in RackDetailView(rackId: id) }
+            .toolbar {
+                if !store.data.zones.isEmpty {
+                    Button { show3D = true } label: { Label("Ver en 3D", systemImage: "cube") }
+                }
+            }
+            .fullScreenCover(isPresented: $show3D) { WarehouseSceneScreen() }
         }
     }
 }
