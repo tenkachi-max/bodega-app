@@ -23,20 +23,21 @@ struct PlanPreview: View {
         Canvas { ctx, size in
             guard roomW > 0, roomD > 0 else { return }
             let pad: CGFloat = 26
-            let s = min((size.width - 2 * pad) / roomW, (size.height - 2 * pad) / roomD)
-            let room = CGRect(x: (size.width - roomW * s) / 2, y: (size.height - roomD * s) / 2,
-                              width: roomW * s, height: roomD * s)
+            let W = CGFloat(roomW), D = CGFloat(roomD)
+            let s: CGFloat = min((size.width - 2 * pad) / W, (size.height - 2 * pad) / D)
+            let room = CGRect(x: (size.width - W * s) / 2, y: (size.height - D * s) / 2,
+                              width: W * s, height: D * s)
 
             ctx.fill(Path(room), with: .color(.gray.opacity(0.08)))
             var grid = Path()
-            var gx = 100.0
-            while gx < roomW {
+            var gx: CGFloat = 100
+            while gx < W {
                 grid.move(to: CGPoint(x: room.minX + gx * s, y: room.minY))
                 grid.addLine(to: CGPoint(x: room.minX + gx * s, y: room.maxY))
                 gx += 100
             }
-            var gy = 100.0
-            while gy < roomD {
+            var gy: CGFloat = 100
+            while gy < D {
                 grid.move(to: CGPoint(x: room.minX, y: room.minY + gy * s))
                 grid.addLine(to: CGPoint(x: room.maxX, y: room.minY + gy * s))
                 gy += 100
@@ -45,7 +46,8 @@ struct PlanPreview: View {
             ctx.stroke(Path(room), with: .color(.primary.opacity(0.75)), lineWidth: 2)
 
             for r in rects {
-                let rr = CGRect(x: room.minX + r.x * s, y: room.minY + r.y * s, width: r.w * s, height: r.h * s)
+                let rr = CGRect(x: room.minX + CGFloat(r.x) * s, y: room.minY + CGFloat(r.y) * s,
+                                width: CGFloat(r.w) * s, height: CGFloat(r.h) * s)
                 ctx.fill(Path(rr), with: .color(r.active ? Color.blue.opacity(0.3) : Color.gray.opacity(0.12)))
                 ctx.stroke(Path(rr), with: .color(r.active ? .blue : .gray),
                            style: StrokeStyle(lineWidth: 1.5, dash: r.active ? [] : [4, 3]))
