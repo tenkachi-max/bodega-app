@@ -242,6 +242,53 @@ final class Store: ObservableObject {
 
     // MARK: Edición
 
+    // MARK: Correcciones medidas con AR
+
+    /// Reemplaza las alturas libres de los niveles por las medidas con AR.
+    func applyLevels(rackId: String, heights: [Double]) {
+        guard let i = data.racks.firstIndex(where: { $0.id == rackId }), !heights.isEmpty else { return }
+        data.racks[i].levels = heights.map { String(Int($0.rounded())) }.joined(separator: ",")
+    }
+
+    /// Cambia frente y fondo manteniendo el centro del rack en el mismo lugar.
+    func applyRackSize(rackId: String, w: Double, d: Double) {
+        guard let i = data.racks.firstIndex(where: { $0.id == rackId }), w > 0, d > 0 else { return }
+        var r = data.racks[i]
+        let cx = r.centerX, cy = r.centerY
+        r.w = w.rounded(); r.d = d.rounded()
+        r.x = (cx - r.footW / 2).rounded()
+        r.y = (cy - r.footD / 2).rounded()
+        data.racks[i] = r
+    }
+
+    /// Escala en planta toda una pieza (muros, aberturas, racks y muebles) según una medida real de control.
+    func scaleZone(_ zoneId: String, factor f: Double) {
+        guard f > 0.5, f < 2, let zi = data.zones.firstIndex(where: { $0.id == zoneId }) else { return }
+        var nd = data
+        var z = nd.zones[zi]
+        z.w = (z.w * f).rounded(); z.d = (z.d * f).rounded()
+        z.walls = z.walls.map { WallSeg(x1: ($0.x1 * f).rounded(), y1: ($0.y1 * f).rounded(),
+                                        x2: ($0.x2 * f).rounded(), y2: ($0.y2 * f).rounded(), h: $0.h) }
+        z.openings = z.openings.map { Opening(type: $0.type, x1: ($0.x1 * f).rounded(), y1: ($0.y1 * f).rounded(),
+                                              x2: ($0.x2 * f).rounded(), y2: ($0.y2 * f).rounded(), h: $0.h, z0: $0.z0) }
+        nd.zones[zi] = z
+        for i in nd.racks.indices where nd.racks[i].zoneId == zoneId {
+            let r = nd.racks[i]
+            let cx = r.centerX * f, cy = r.centerY * f
+            nd.racks[i].w = (r.w * f).rounded(); nd.racks[i].d = (r.d * f).rounded()
+            nd.racks[i].x = (cx - nd.racks[i].footW / 2).rounded()
+            nd.racks[i].y = (cy - nd.racks[i].footD / 2).rounded()
+        }
+        for i in nd.furniture.indices where nd.furniture[i].zoneId == zoneId {
+            let o = nd.furniture[i]
+            let cx = o.centerX * f, cy = o.centerY * f
+            nd.furniture[i].w = (o.w * f).rounded(); nd.furniture[i].d = (o.d * f).rounded()
+            nd.furniture[i].x = (cx - nd.furniture[i].footW / 2).rounded()
+            nd.furniture[i].y = (cy - nd.furniture[i].footD / 2).rounded()
+        }
+        data = nd
+    }
+
     func updateRack(_ r: Rack) {
         if let i = data.racks.firstIndex(where: { $0.id == r.id }) { data.racks[i] = r }
     }

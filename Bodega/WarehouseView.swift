@@ -70,6 +70,8 @@ struct RackDetailView: View {
     @EnvironmentObject var store: Store
     let rackId: String
     @State var editing = false
+    @State var arTask: ARTask?
+    @State var arResult: String?
 
     var body: some View {
         if let r = store.rack(rackId) {
@@ -105,8 +107,42 @@ struct RackDetailView: View {
                 }
             }
             .navigationTitle(r.code)
-            .toolbar { Button("Editar") { editing = true } }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button { arTask = ARTask(mode: .levels(shelfT: r.shelfT)) } label: {
+                            Label("Medir niveles con AR", systemImage: "ruler")
+                        }
+                        Button { arTask = ARTask(mode: .rackSize) } label: {
+                            Label("Medir frente y fondo con AR", systemImage: "square.dashed")
+                        }
+                    } label: { Label("Medir", systemImage: "arkit") }
+                }
+                ToolbarItem(placement: .topBarTrailing) { Button("Editar") { editing = true } }
+            }
             .sheet(isPresented: $editing) { RackEditView(rack: r) }
+            .fullScreenCover(item: $arTask) { task in
+                ARMeasureView(mode: task.mode, title: "Rack \(r.code)") { pts in
+                    switch task.mode {
+                    case .levels(let shelfT):
+                        let ls = ARMath.levels(pts, shelfT: shelfT)
+                        store.applyLevels(rackId: r.id, heights: ls)
+                        arResult = "Niveles guardados (abajo → arriba): " + ls.map { "\(Int($0))" }.joined(separator: ", ") + " cm."
+                    case .rackSize:
+                        if let sz = ARMath.rackSize(pts) {
+                            store.applyRackSize(rackId: r.id, w: sz.w, d: sz.d)
+                            arResult = "Frente \(Int(sz.w)) cm y fondo \(Int(sz.d)) cm guardados (antes \(Int(r.w)) × \(Int(r.d)) cm). El centro del rack se mantuvo en su lugar."
+                        }
+                    case .distance:
+                        break
+                    }
+                }
+            }
+            .alert("Medición guardada", isPresented: Binding(get: { arResult != nil }, set: { if !$0 { arResult = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(arResult ?? "")
+            }
         } else {
             ContentUnavailableView("Rack eliminado", systemImage: "trash")
         }

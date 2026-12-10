@@ -1,5 +1,6 @@
 import SwiftUI
 import RoomPlan
+import ARKit
 import QuickLook
 import simd
 
@@ -222,6 +223,8 @@ struct RoomScanView: View {
     @StateObject var capture = RoomCaptureController()
     @State var showCapture = false
     @State var pending: RoomScanResult?
+    @State var tape: ARTask?
+    @State var tapeResult: String?
 
     var body: some View {
         NavigationStack {
@@ -238,6 +241,11 @@ struct RoomScanView: View {
                         }
                     } else {
                         Text("Este equipo no tiene LiDAR: no puede escanear piezas.").foregroundStyle(.secondary)
+                    }
+                    if ARWorldTrackingConfiguration.isSupported {
+                        Button { tape = ARTask(mode: .distance) } label: {
+                            Label("Huincha virtual (medir una distancia)", systemImage: "ruler")
+                        }
                     }
                     if let e = capture.errorText {
                         Text(e).font(.footnote).foregroundStyle(.red)
@@ -274,6 +282,16 @@ struct RoomScanView: View {
             .fullScreenCover(isPresented: $showCapture) {
                 CaptureScreen(capture: capture) { showCapture = false }
             }
+            .fullScreenCover(item: $tape) { t in
+                ARMeasureView(mode: t.mode, title: "Huincha virtual") { pts in
+                    if pts.count >= 2 {
+                        tapeResult = String(format: "Distancia: %.1f cm\nHorizontal: %.1f cm", ARMath.dist(pts[0], pts[1]), ARMath.hdist(pts[0], pts[1]))
+                    }
+                }
+            }
+            .alert("Medición", isPresented: Binding(get: { tapeResult != nil }, set: { if !$0 { tapeResult = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(tapeResult ?? "") }
             .sheet(item: $pending) { res in
                 SaveRoomView(result: res)
             }
