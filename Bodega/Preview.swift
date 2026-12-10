@@ -2,21 +2,25 @@ import SwiftUI
 import SceneKit
 import QuickLook
 
-// MARK: - Plano 2D de una pieza con sus racks
+// MARK: - Plano 2D de una pieza: muros reales, puertas, ventanas, racks y muebles
 
 struct PlanRect: Identifiable {
+    enum Style { case rack, furniture, inactive }
     let id: String
-    var x: Double
+    var x: Double      // esquina de la huella nominal
     var y: Double
-    var w: Double
+    var w: Double      // huella nominal (ya girada 0°/90°)
     var h: Double
+    var rot: Double    // giro adicional en grados
     var label: String
-    var active: Bool
+    var style: Style
 }
 
 struct PlanPreview: View {
     var roomW: Double
     var roomD: Double
+    var walls: [WallSeg] = []
+    var openings: [Opening] = []
     var rects: [PlanRect]
 
     var body: some View {
@@ -27,8 +31,11 @@ struct PlanPreview: View {
             let s: CGFloat = min((size.width - 2 * pad) / W, (size.height - 2 * pad) / D)
             let room = CGRect(x: (size.width - W * s) / 2, y: (size.height - D * s) / 2,
                               width: W * s, height: D * s)
+            func pt(_ x: Double, _ y: Double) -> CGPoint {
+                CGPoint(x: room.minX + CGFloat(x) * s, y: room.minY + CGFloat(y) * s)
+            }
 
-            ctx.fill(Path(room), with: .color(.gray.opacity(0.08)))
+            ctx.fill(Path(room), with: .color(.gray.opacity(0.06)))
             var grid = Path()
             var gx: CGFloat = 100
             while gx < W {
@@ -42,17 +49,40 @@ struct PlanPreview: View {
                 grid.addLine(to: CGPoint(x: room.maxX, y: room.minY + gy * s))
                 gy += 100
             }
-            ctx.stroke(grid, with: .color(.gray.opacity(0.25)), lineWidth: 0.5)
-            ctx.stroke(Path(room), with: .color(.primary.opacity(0.75)), lineWidth: 2)
+            ctx.stroke(grid, with: .color(.gray.opacity(0.22)), lineWidth: 0.5)
+
+            if walls.isEmpty {
+                ctx.stroke(Path(room), with: .color(.primary.opacity(0.75)), lineWidth: 2)
+            } else {
+                var wp = Path()
+                for w in walls { wp.move(to: pt(w.x1, w.y1)); wp.addLine(to: pt(w.x2, w.y2)) }
+                ctx.stroke(wp, with: .color(.primary.opacity(0.85)), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+            }
+            for o in openings {
+                var op = Path()
+                op.move(to: pt(o.x1, o.y1)); op.addLine(to: pt(o.x2, o.y2))
+                let color: Color = o.type == "door" ? .orange : o.type == "window" ? .cyan : .purple
+                ctx.stroke(op, with: .color(color), style: StrokeStyle(lineWidth: 5, lineCap: .butt, dash: o.type == "opening" ? [4, 3] : []))
+            }
 
             for r in rects {
-                let rr = CGRect(x: room.minX + CGFloat(r.x) * s, y: room.minY + CGFloat(r.y) * s,
-                                width: CGFloat(r.w) * s, height: CGFloat(r.h) * s)
-                ctx.fill(Path(rr), with: .color(r.active ? Color.blue.opacity(0.3) : Color.gray.opacity(0.12)))
-                ctx.stroke(Path(rr), with: .color(r.active ? .blue : .gray),
-                           style: StrokeStyle(lineWidth: 1.5, dash: r.active ? [] : [4, 3]))
-                ctx.draw(Text(r.label).font(.system(size: 10, weight: .bold)).foregroundStyle(r.active ? Color.primary : Color.secondary),
-                         at: CGPoint(x: rr.midX, y: rr.midY))
+                let w = CGFloat(r.w) * s, h = CGFloat(r.h) * s
+                let c = pt(r.x + r.w / 2, r.y + r.h / 2)
+                let t = CGAffineTransform(rotationAngle: CGFloat(r.rot * .pi / 180))
+                    .concatenating(CGAffineTransform(translationX: c.x, y: c.y))
+                let path = Path(CGRect(x: -w / 2, y: -h / 2, width: w, height: h)).applying(t)
+                switch r.style {
+                case .rack:
+                    ctx.fill(path, with: .color(.blue.opacity(0.3)))
+                    ctx.stroke(path, with: .color(.blue), lineWidth: 1.5)
+                case .furniture:
+                    ctx.fill(path, with: .color(.gray.opacity(0.35)))
+                    ctx.stroke(path, with: .color(.gray), lineWidth: 1.2)
+                case .inactive:
+                    ctx.stroke(path, with: .color(.gray.opacity(0.6)), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                }
+                ctx.draw(Text(r.label).font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(r.style == .inactive ? Color.secondary : Color.primary), at: c)
             }
 
             ctx.draw(Text("\(Int(roomW)) cm").font(.caption2).foregroundStyle(.secondary),
@@ -106,6 +136,7 @@ struct ZoneDetailView: View {
     var body: some View {
         if let z = store.zone(zoneId) {
             let racks = store.racks(in: z.id)
+            let furniture = store.furniture(in: z.id)
             let hasModel = store.hasModel(zoneId: z.id)
             List {
                 Section {
@@ -124,17 +155,35 @@ struct ZoneDetailView: View {
                             Label("Ver en pantalla completa o en realidad aumentada", systemImage: "arkit")
                         }
                     } else {
-                        PlanPreview(roomW: z.w, roomD: z.d, rects: racks.map { r in
-                            PlanRect(id: r.id, x: r.x, y: r.y,
-                                     w: r.isRotated ? r.d : r.w, h: r.isRotated ? r.w : r.d,
-                                     label: r.code, active: true)
-                        })
+                        PlanPreview(roomW: z.w, roomD: z.d, walls: z.walls, openings: z.openings,
+                                    rects: racks.map { r in
+                                        PlanRect(id: r.id, x: r.x, y: r.y, w: r.footW, h: r.footD, rot: r.residual,
+                                                 label: r.code, style: .rack)
+                                    } + furniture.map { f in
+                                        PlanRect(id: f.id, x: f.x, y: f.y, w: f.footW, h: f.footD, rot: f.residual,
+                                                 label: "", style: .furniture)
+                                    })
                         .frame(height: 320)
                     }
                 } footer: {
                     Text(mode == 1 ? "Armado con las medidas guardadas: racks, niveles y cajas con stock. Arrastra para girar y pellizca para acercar."
                          : mode == 2 ? "Modelo del escaneo original del LiDAR."
                          : "Plano con las medidas actuales (incluye tus correcciones). Cuadrícula de 1 m.")
+                }
+                if !furniture.isEmpty {
+                    Section("Muebles") {
+                        ForEach(furniture) { f in
+                            HStack {
+                                Text(f.kind)
+                                Spacer()
+                                Text("\(Int(f.w)) × \(Int(f.d)) × \(Int(f.h)) cm").foregroundStyle(.secondary)
+                            }
+                        }
+                        .onDelete { idx in
+                            let ids = Set(idx.map { furniture[$0].id })
+                            store.data.furniture.removeAll { ids.contains($0.id) }
+                        }
+                    }
                 }
                 Section("Racks") {
                     if racks.isEmpty { Text("Sin racks").foregroundStyle(.secondary) }

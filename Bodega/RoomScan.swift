@@ -3,71 +3,129 @@ import RoomPlan
 import QuickLook
 import simd
 
-// MARK: - Resultado del escaneo convertido a medidas de bodega (cm, plano alineado a los muros)
+// MARK: - Resultado del escaneo convertido a medidas de bodega (cm, plano alineado al muro más largo)
 
-struct DetectedRack: Identifiable {
+struct DetectedObject: Identifiable {
+    enum Use: String, CaseIterable, Identifiable {
+        case rack, furniture, ignore
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .rack: return "Rack"
+            case .furniture: return "Mueble"
+            case .ignore: return "Ignorar"
+            }
+        }
+    }
     let id = UUID()
-    var x: Double      // esquina en el plano de la pieza
+    var kind: String   // lo que detectó el LiDAR (Estantería, Mesa…)
+    var x: Double      // esquina de la huella nominal en la pieza (igual que Rack)
     var y: Double
     var w: Double      // frente
     var d: Double      // profundidad
     var h: Double
-    var rot90: Bool
-    var include = true
+    var rot: Double    // ángulo real en grados
+    var use: Use
 }
 
 struct RoomScanResult: Identifiable {
     let id = UUID()
     var w: Double
     var d: Double
-    var racks: [DetectedRack]
+    var walls: [WallSeg] = []
+    var openings: [Opening] = []
+    var objects: [DetectedObject] = []
     var modelURL: URL? = nil   // modelo 3D (USDZ) del escaneo, en una carpeta temporal hasta guardar
 }
 
 enum RoomConverter {
-    static func r5(_ v: Double) -> Double { (v / 5).rounded() * 5 }
+    /// Centímetro exacto (antes se redondeaba a 5 cm).
+    static func cm(_ v: Float) -> Double { (Double(v) * 100).rounded() }
 
-    /// Gira todo para que el muro más largo quede horizontal y mide la pieza como un rectángulo.
+    static let kindNames: [String: String] = [
+        "storage": "Estantería / mueble de guardado", "table": "Mesa", "chair": "Silla", "sofa": "Sofá",
+        "bed": "Cama", "refrigerator": "Refrigerador", "stove": "Cocina", "oven": "Horno",
+        "dishwasher": "Lavavajillas", "sink": "Lavaplatos", "washerDryer": "Lavadora / secadora",
+        "toilet": "WC", "bathtub": "Tina", "fireplace": "Chimenea", "television": "Televisor", "stairs": "Escalera",
+    ]
+
+    /// Alinea todo al muro más largo y guarda la forma real: muros, puertas, ventanas y todos los objetos,
+    /// con su ángulo real y al centímetro.
     static func convert(_ room: CapturedRoom) -> RoomScanResult {
-        var pts: [SIMD2<Float>] = []
-        var longest: Float = 0
-        var mainDir = SIMD2<Float>(1, 0)
-        for wall in room.walls {
-            let t = wall.transform
+        func ends(_ t: simd_float4x4, _ width: Float) -> (SIMD2<Float>, SIMD2<Float>, SIMD2<Float>) {
             let c = SIMD2<Float>(t.columns.3.x, t.columns.3.z)
             var dir = SIMD2<Float>(t.columns.0.x, t.columns.0.z)
             let len = simd_length(dir)
             if len > 0 { dir /= len }
-            let half = wall.dimensions.x / 2
-            pts.append(c + dir * half)
-            pts.append(c - dir * half)
-            if wall.dimensions.x > longest { longest = wall.dimensions.x; mainDir = dir }
+            return (c - dir * (width / 2), c + dir * (width / 2), dir)
         }
+
+        var longest: Float = 0
+        var mainDir = SIMD2<Float>(1, 0)
+        var floorY = Float.greatestFiniteMagnitude
+        for wall in room.walls {
+            let e = ends(wall.transform, wall.dimensions.x)
+            if wall.dimensions.x > longest { longest = wall.dimensions.x; mainDir = e.2 }
+            floorY = min(floorY, wall.transform.columns.3.y - wall.dimensions.y / 2)
+        }
+        for obj in room.objects { floorY = min(floorY, obj.transform.columns.3.y - obj.dimensions.y / 2) }
+        if floorY == Float.greatestFiniteMagnitude { floorY = 0 }
+
         let ang = atan2(mainDir.y, mainDir.x)
         let cs = cos(ang), sn = sin(ang)
         func rot(_ p: SIMD2<Float>) -> SIMD2<Float> { SIMD2(p.x * cs + p.y * sn, -p.x * sn + p.y * cs) }
 
-        let rp = pts.map(rot)
-        guard let minX = rp.map(\.x).min(), let maxX = rp.map(\.x).max(),
-              let minY = rp.map(\.y).min(), let maxY = rp.map(\.y).max() else {
-            return RoomScanResult(w: 0, d: 0, racks: [])
+        // Límites de la pieza: extremos de los muros (o centros de objetos si no hay muros)
+        var pts: [SIMD2<Float>] = []
+        for wall in room.walls {
+            let e = ends(wall.transform, wall.dimensions.x)
+            pts.append(rot(e.0)); pts.append(rot(e.1))
+        }
+        if pts.isEmpty {
+            for obj in room.objects { pts.append(rot(SIMD2(obj.transform.columns.3.x, obj.transform.columns.3.z))) }
+        }
+        guard let minX = pts.map(\.x).min(), let maxX = pts.map(\.x).max(),
+              let minY = pts.map(\.y).min(), let maxY = pts.map(\.y).max() else {
+            return RoomScanResult(w: 0, d: 0)
+        }
+        func plan(_ p: SIMD2<Float>) -> (Double, Double) { let q = rot(p); return (cm(q.x - minX), cm(q.y - minY)) }
+
+        var res = RoomScanResult(w: cm(maxX - minX), d: cm(maxY - minY))
+
+        for wall in room.walls {
+            let e = ends(wall.transform, wall.dimensions.x)
+            let a = plan(e.0), b = plan(e.1)
+            res.walls.append(WallSeg(x1: a.0, y1: a.1, x2: b.0, y2: b.1, h: cm(wall.dimensions.y)))
         }
 
-        var racks: [DetectedRack] = []
+        let groups: [(String, [CapturedRoom.Surface])] = [("door", room.doors), ("window", room.windows), ("opening", room.openings)]
+        for (type, list) in groups {
+            for o in list {
+                let e = ends(o.transform, o.dimensions.x)
+                let a = plan(e.0), b = plan(e.1)
+                let bottom = o.transform.columns.3.y - o.dimensions.y / 2 - floorY
+                res.openings.append(Opening(type: type, x1: a.0, y1: a.1, x2: b.0, y2: b.1,
+                                            h: cm(o.dimensions.y), z0: max(0, cm(bottom))))
+            }
+        }
+
         for obj in room.objects {
-            guard case .storage = obj.category else { continue }
             let t = obj.transform
             let c = rot(SIMD2<Float>(t.columns.3.x, t.columns.3.z))
-            let a = atan2(t.columns.0.z, t.columns.0.x) - ang
-            let rot90 = abs(sin(a)) > 0.707
-            let w = Double(obj.dimensions.x) * 100, d = Double(obj.dimensions.z) * 100, h = Double(obj.dimensions.y) * 100
-            let fw = rot90 ? d : w, fd = rot90 ? w : d
-            racks.append(DetectedRack(
-                x: r5(Double(c.x - minX) * 100 - fw / 2),
-                y: r5(Double(c.y - minY) * 100 - fd / 2),
-                w: r5(w), d: r5(d), h: r5(h), rot90: rot90))
+            let aRad = Double(atan2(t.columns.0.z, t.columns.0.x) - ang)
+            let deg = (normAngle(aRad * 180 / .pi) * 2).rounded() / 2   // medio grado
+            let w = cm(obj.dimensions.x), d = cm(obj.dimensions.z), h = cm(obj.dimensions.y)
+            let isRot = abs(sin(aRad)) > 0.707
+            let fw = isRot ? d : w, fd = isRot ? w : d
+            let key = String(describing: obj.category)
+            let isStorage = key == "storage"
+            res.objects.append(DetectedObject(
+                kind: kindNames[key] ?? "Mueble",
+                x: cm(c.x - minX) - fw / 2, y: cm(c.y - minY) - fd / 2,
+                w: w, d: d, h: h, rot: deg,
+                use: isStorage ? .rack : .furniture))
         }
-        return RoomScanResult(w: r5(Double(maxX - minX) * 100), d: r5(Double(maxY - minY) * 100), racks: racks)
+        return res
     }
 }
 
@@ -196,7 +254,7 @@ struct RoomScanView: View {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(z.name).font(.headline)
-                                    Text("\(Int(z.w)) × \(Int(z.d)) cm · \(String(format: "%.1f", z.w * z.d / 10_000)) m² · \(store.racks(in: z.id).count) racks")
+                                    Text("\(Int(z.w)) × \(Int(z.d)) cm · \(String(format: "%.1f", z.w * z.d / 10_000)) m² · \(store.racks(in: z.id).count) racks · \(store.furniture(in: z.id).count) muebles")
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer()
@@ -236,6 +294,8 @@ struct RoomScanView: View {
     }
 }
 
+extension DetectedObject: Footprint {}
+
 struct SaveRoomView: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) var dismiss
@@ -246,9 +306,9 @@ struct SaveRoomView: View {
     @State var fullScreen: URL?
 
     var planRects: [PlanRect] {
-        result.racks.enumerated().map { i, r in
-            PlanRect(id: r.id.uuidString, x: r.x, y: r.y, w: r.rot90 ? r.d : r.w, h: r.rot90 ? r.w : r.d,
-                     label: "\(i + 1)", active: r.include)
+        result.objects.enumerated().map { i, o in
+            PlanRect(id: o.id.uuidString, x: o.x, y: o.y, w: o.footW, h: o.footD, rot: o.residual,
+                     label: "\(i + 1)", style: o.use == .rack ? .rack : o.use == .furniture ? .furniture : .inactive)
         }
     }
 
@@ -269,41 +329,46 @@ struct SaveRoomView: View {
                     } else if show3D {
                         Text("No hay modelo 3D de este escaneo.").foregroundStyle(.secondary)
                     } else {
-                        PlanPreview(roomW: result.w, roomD: result.d, rects: planRects).frame(height: 300)
+                        PlanPreview(roomW: result.w, roomD: result.d, walls: result.walls,
+                                    openings: result.openings, rects: planRects)
+                            .frame(height: 300)
                     }
                 } header: {
                     Text("Vista previa")
                 } footer: {
                     Text(show3D ? "Arrastra para girar y pellizca para acercar."
-                                : "Cuadrícula de 1 m. Los números corresponden a los racks de la lista; en gris los que no se guardarán.")
+                                : "Cuadrícula de 1 m. Azul: racks · gris: muebles · punteado: ignorados · naranjo: puertas · celeste: ventanas.")
                 }
                 Section("Pieza") {
                     TextField("Nombre (ej. Living, Pieza 2)", text: $name)
-                    LabeledContent("Ancho", value: "\(Int(result.w)) cm")
-                    LabeledContent("Largo", value: "\(Int(result.d)) cm")
-                    LabeledContent("Superficie", value: String(format: "%.1f m²", result.w * result.d / 10_000))
+                    LabeledContent("Ancho total", value: "\(Int(result.w)) cm")
+                    LabeledContent("Largo total", value: "\(Int(result.d)) cm")
+                    LabeledContent("Muros", value: "\(result.walls.count)")
+                    LabeledContent("Puertas / ventanas / vanos", value: "\(count("door")) / \(count("window")) / \(count("opening"))")
                 }
                 Section {
                     TextField("Prefijo para los códigos (ej. A → A-R01)", text: $prefix)
                         .textInputAutocapitalization(.characters)
-                    if result.racks.isEmpty {
-                        Text("No se detectaron estanterías. Puedes agregarlas después en la app web.")
-                            .foregroundStyle(.secondary)
+                    if result.objects.isEmpty {
+                        Text("No se detectaron muebles ni estanterías.").foregroundStyle(.secondary)
                     }
-                    ForEach(result.racks.indices, id: \.self) { i in
-                        let r = result.racks[i]
-                        Toggle(isOn: $result.racks[i].include) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("\(i + 1). Estantería \(Int(r.w)) × \(Int(r.d)) × \(Int(r.h)) cm")
-                                Text("Posición \(Int(r.x)), \(Int(r.y)) cm\(r.rot90 ? " · girada 90°" : "")")
-                                    .font(.caption).foregroundStyle(.secondary)
+                    ForEach(result.objects.indices, id: \.self) { i in
+                        let o = result.objects[i]
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("\(i + 1). \(o.kind)").bold()
+                            Text("\(Int(o.w)) × \(Int(o.d)) × \(Int(o.h)) cm · pos. \(Int(o.x)), \(Int(o.y)) cm · \(angleText(o.rot))")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Picker("Guardar como", selection: $result.objects[i].use) {
+                                ForEach(DetectedObject.Use.allCases) { Text($0.title).tag($0) }
                             }
+                            .pickerStyle(.segmented)
                         }
+                        .padding(.vertical, 2)
                     }
                 } header: {
-                    Text("Racks detectados")
+                    Text("Objetos detectados")
                 } footer: {
-                    Text("La altura de cada nivel se estima en partes iguales. Corrígela en Bodega → rack → Editar.")
+                    Text("Marca como Rack lo que guarda productos y como Mueble lo que solo ocupa espacio (mesas, escritorios, refrigeradores). La altura de cada nivel de los racks se estima en partes iguales: corrígela en Bodega → rack → Editar.")
                 }
             }
             .navigationTitle("Guardar pieza")
@@ -322,4 +387,10 @@ struct SaveRoomView: View {
             .quickLookPreview($fullScreen)
         }
     }
+
+    func count(_ type: String) -> Int { result.openings.filter { $0.type == type }.count }
+}
+
+func angleText(_ deg: Double) -> String {
+    deg == 0 ? "sin giro" : "giro \(String(format: "%.1f", deg))°"
 }

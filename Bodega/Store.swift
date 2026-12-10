@@ -65,6 +65,7 @@ final class Store: ObservableObject {
     func rack(_ id: String) -> Rack? { data.racks.first { $0.id == id } }
     func product(_ id: String) -> Product? { data.products.first { $0.id == id } }
     func racks(in zoneId: String) -> [Rack] { data.racks.filter { $0.zoneId == zoneId } }
+    func furniture(in zoneId: String) -> [Furniture] { data.furniture.filter { $0.zoneId == zoneId } }
     func placementsAt(_ r: Rack, _ li: Int) -> [Placement] { data.placements.filter { $0.rackId == r.id && $0.level == li } }
 
     // MARK: Capacidad (misma regla que la web)
@@ -254,6 +255,7 @@ final class Store: ObservableObject {
         let ids = Set(racks(in: id).map(\.id))
         data.placements.removeAll { ids.contains($0.rackId) }
         data.racks.removeAll { ids.contains($0.id) }
+        data.furniture.removeAll { $0.zoneId == id }
         data.zones.removeAll { $0.id == id }
         try? FileManager.default.removeItem(at: Store.modelURL(zoneId: id))
     }
@@ -277,32 +279,40 @@ final class Store: ObservableObject {
         objectWillChange.send()
     }
 
-    /// Crea una zona con los racks detectados por el escaneo LiDAR. Devuelve el id de la zona.
+    /// Crea una zona con su forma, puertas, ventanas, racks y muebles detectados. Devuelve el id de la zona.
     @discardableResult
     func addScannedRoom(_ res: RoomScanResult, name: String, prefix: String) -> String {
         let bottom = data.zones.map { $0.y + $0.d }.max()
-        let zone = Zone(id: Store.uid(), name: name.trimmingCharacters(in: .whitespaces),
+        var zone = Zone(id: Store.uid(), name: name.trimmingCharacters(in: .whitespaces),
                         x: 0, y: bottom.map { $0 + 50 } ?? 0, w: res.w, d: res.d)
+        zone.walls = res.walls
+        zone.openings = res.openings
         var newData = data
         newData.zones.append(zone)
         let pre = prefix.trimmingCharacters(in: .whitespaces).isEmpty ? "Z\(newData.zones.count)" : Store.norm(prefix)
         var n = 1
-        for r in res.racks where r.include {
-            var code = ""
-            repeat {
-                code = "\(pre)-R\(n < 10 ? "0" : "")\(n)"
-                n += 1
-            } while newData.racks.contains(where: { Store.norm($0.code) == code })
-            let shelfT = 3.0
-            let count = max(1, min(8, Int((r.h / 40).rounded(.down))))
-            let each = max(10, ((r.h - Double(count + 1) * shelfT) / Double(count)).rounded(.down))
-            let fw = r.rot90 ? r.d : r.w, fd = r.rot90 ? r.w : r.d
-            newData.racks.append(Rack(
-                id: Store.uid(), code: code, zoneId: zone.id,
-                x: min(max(0, r.x), max(0, res.w - fw)), y: min(max(0, r.y), max(0, res.d - fd)),
-                w: r.w, d: r.d, rot: r.rot90 ? 90 : 0,
-                levels: Array(repeating: String(Int(each)), count: count).joined(separator: ","),
-                shelfT: shelfT, kg: 0))
+        for o in res.objects {
+            switch o.use {
+            case .ignore:
+                continue
+            case .furniture:
+                newData.furniture.append(Furniture(id: Store.uid(), zoneId: zone.id, kind: o.kind,
+                                                   x: o.x, y: o.y, w: o.w, d: o.d, h: o.h, rot: o.rot))
+            case .rack:
+                var code = ""
+                repeat {
+                    code = "\(pre)-R\(n < 10 ? "0" : "")\(n)"
+                    n += 1
+                } while newData.racks.contains(where: { Store.norm($0.code) == code })
+                let shelfT = 3.0
+                let count = max(1, min(8, Int((o.h / 40).rounded(.down))))
+                let each = max(10, ((o.h - Double(count + 1) * shelfT) / Double(count)).rounded(.down))
+                newData.racks.append(Rack(
+                    id: Store.uid(), code: code, zoneId: zone.id,
+                    x: o.x, y: o.y, w: o.w, d: o.d, rot: o.rot,
+                    levels: Array(repeating: String(Int(each)), count: count).joined(separator: ","),
+                    shelfT: shelfT, kg: 0))
+            }
         }
         data = newData
         return zone.id

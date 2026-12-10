@@ -77,7 +77,7 @@ struct RackDetailView: View {
                 Section {
                     LabeledContent("Pieza", value: store.zone(r.zoneId)?.name ?? "—")
                     LabeledContent("Medidas", value: "\(Int(r.w)) × \(Int(r.d)) × \(Int(r.totalHeight)) cm")
-                    LabeledContent("Posición en la pieza", value: "\(Int(r.x)), \(Int(r.y)) cm\(r.isRotated ? " · girado 90°" : "")")
+                    LabeledContent("Posición en la pieza", value: "\(Int(r.x)), \(Int(r.y)) cm · \(angleText(r.rot))")
                     LabeledContent("Carga por nivel", value: r.kg > 0 ? "\(Int(r.kg)) kg" : "sin límite")
                 }
                 ForEach(Array(r.levelHeights.enumerated()).reversed(), id: \.offset) { li, h in
@@ -127,7 +127,7 @@ struct RackEditView: View {
                     number("Profundidad (cm)", $rack.d)
                     number("Posición X en la pieza (cm)", $rack.x)
                     number("Posición Y en la pieza (cm)", $rack.y)
-                    Toggle("Girado 90°", isOn: Binding(get: { rack.isRotated }, set: { rack.rot = $0 ? 90 : 0 }))
+                    number("Ángulo (°) · 0 = frente horizontal, 90 = girado", $rack.rot)
                 }
                 Section {
                     TextField("Ej: 45,40,40,40", text: $rack.levels)

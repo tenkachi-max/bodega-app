@@ -3,6 +3,26 @@ import Foundation
 // Modelo de datos igual al de la app web (bodega3d.html): el mismo JSON se exporta e importa en ambos lados.
 // Todas las medidas en centímetros.
 
+/// Muro escaneado, en cm relativos a la esquina de la pieza.
+struct WallSeg: Codable, Hashable {
+    var x1: Double
+    var y1: Double
+    var x2: Double
+    var y2: Double
+    var h: Double
+}
+
+/// Puerta, ventana o vano escaneado (type: "door" | "window" | "opening"). z0 = altura desde el piso.
+struct Opening: Codable, Hashable {
+    var type: String
+    var x1: Double
+    var y1: Double
+    var x2: Double
+    var y2: Double
+    var h: Double
+    var z0: Double
+}
+
 struct Zone: Codable, Identifiable, Hashable {
     var id: String
     var name: String
@@ -10,6 +30,21 @@ struct Zone: Codable, Identifiable, Hashable {
     var y: Double
     var w: Double
     var d: Double
+    var walls: [WallSeg] = []        // forma real (si viene de un escaneo)
+    var openings: [Opening] = []
+}
+
+/// Mueble u obstáculo que no es rack (mesa, refrigerador, escritorio…). Misma geometría que un rack.
+struct Furniture: Codable, Identifiable, Hashable {
+    var id: String
+    var zoneId: String
+    var kind: String
+    var x: Double
+    var y: Double
+    var w: Double
+    var d: Double
+    var h: Double
+    var rot: Double
 }
 
 struct Rack: Codable, Identifiable, Hashable {
@@ -64,6 +99,7 @@ struct WarehouseData: Codable {
     var products: [Product] = []
     var placements: [Placement] = []
     var moves: [Move] = []
+    var furniture: [Furniture] = []
     var bg: JSONValue? = nil   // plano de fondo de la app web: se conserva tal cual
 }
 
@@ -94,6 +130,16 @@ extension Zone {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = c.str(.id); name = c.str(.name)
         x = c.num(.x); y = c.num(.y); w = c.num(.w); d = c.num(.d)
+        walls = (try? c.decode([WallSeg].self, forKey: .walls)) ?? []
+        openings = (try? c.decode([Opening].self, forKey: .openings)) ?? []
+    }
+}
+
+extension Furniture {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = c.str(.id); zoneId = c.str(.zoneId); kind = c.str(.kind, "Mueble")
+        x = c.num(.x); y = c.num(.y); w = c.num(.w); d = c.num(.d); h = c.num(.h); rot = c.num(.rot)
     }
 }
 
@@ -139,6 +185,7 @@ extension WarehouseData {
         products = (try? c.decode([Product].self, forKey: .products)) ?? []
         placements = (try? c.decode([Placement].self, forKey: .placements)) ?? []
         moves = (try? c.decode([Move].self, forKey: .moves)) ?? []
+        furniture = (try? c.decode([Furniture].self, forKey: .furniture)) ?? []
         bg = try? c.decode(JSONValue.self, forKey: .bg)
     }
 }
@@ -180,9 +227,39 @@ extension Rack {
             .filter { $0 > 0 }
     }
     var totalHeight: Double { levelHeights.reduce(0, +) + Double(levelHeights.count + 1) * shelfT }
-    var isRotated: Bool { Int(rot) == 90 }
     func loc(_ level: Int) -> String { "\(code)-N\(level + 1)" }
 }
+
+/// Geometría común de racks y muebles: (x, y) es la esquina de la huella "nominal"
+/// (girada 0° o 90° según el ángulo más cercano) y el objeto se gira además el resto del ángulo
+/// alrededor de su centro. Con ángulos 0 y 90 es exactamente el comportamiento anterior.
+protocol Footprint {
+    var x: Double { get }
+    var y: Double { get }
+    var w: Double { get }
+    var d: Double { get }
+    var rot: Double { get }
+}
+
+func normAngle(_ a: Double) -> Double {
+    var v = a.truncatingRemainder(dividingBy: 360)
+    if v > 180 { v -= 360 }
+    if v <= -180 { v += 360 }
+    return v
+}
+
+extension Footprint {
+    var isRotated: Bool { abs(sin(rot * .pi / 180)) > 0.707 }
+    var footW: Double { isRotated ? d : w }
+    var footD: Double { isRotated ? w : d }
+    /// Giro adicional sobre la huella nominal, en grados.
+    var residual: Double { normAngle(rot - (isRotated ? 90 : 0)) }
+    var centerX: Double { x + footW / 2 }
+    var centerY: Double { y + footD / 2 }
+}
+
+extension Rack: Footprint {}
+extension Furniture: Footprint {}
 
 struct Orient {
     let colW: Double

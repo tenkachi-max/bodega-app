@@ -86,13 +86,39 @@ enum WarehouseScene {
         lbl.position = v(r.w / 2 * cm, (H + 14) * cm, r.d / 2 * cm)
         g.addChildNode(lbl)
 
-        if r.isRotated {
-            g.eulerAngles.y = -Float.pi / 2
-            g.position = v((r.x + r.d) * cm, 0, r.y * cm)
-        } else {
-            g.position = v(r.x * cm, 0, r.y * cm)
-        }
-        return g
+        return place(g, r)
+    }
+
+    /// Ubica un nodo armado en coordenadas de esquina (0…w, 0…d) girándolo en su centro, igual que la web.
+    static func place(_ g: SCNNode, _ f: Footprint) -> SCNNode {
+        let holder = SCNNode()
+        g.position = v(-f.w / 2 * cm, 0, -f.d / 2 * cm)
+        holder.addChildNode(g)
+        holder.position = v(f.centerX * cm, 0, f.centerY * cm)
+        holder.eulerAngles.y = Float(-f.rot * .pi / 180)
+        return holder
+    }
+
+    static func furnitureNode(_ f: Furniture) -> SCNNode {
+        let g = SCNNode()
+        let h = max(f.h, 5)
+        g.addChildNode(node(box(f.w * cm, h * cm, f.d * cm, UIColor(white: 0.45, alpha: 1), transparency: 0.55),
+                            at: v(f.w / 2 * cm, h / 2 * cm, f.d / 2 * cm)))
+        let lbl = label(f.kind, size: 0.08)
+        lbl.position = v(f.w / 2 * cm, (h + 10) * cm, f.d / 2 * cm)
+        g.addChildNode(lbl)
+        return place(g, f)
+    }
+
+    /// Panel delgado a lo largo de un segmento del plano (muro, puerta o ventana).
+    static func segmentNode(x1: Double, y1: Double, x2: Double, y2: Double, height: Double, bottom: Double,
+                            thickness: Double, color: UIColor, transparency: CGFloat) -> SCNNode {
+        let dx = x2 - x1, dy = y2 - y1
+        let len = (dx * dx + dy * dy).squareRoot()
+        let n = node(box(len * cm, height * cm, thickness, color, transparency: transparency),
+                     at: v((x1 + x2) / 2 * cm, (bottom + height / 2) * cm, (y1 + y2) / 2 * cm))
+        n.eulerAngles.y = Float(-atan2(dy, dx))
+        return n
     }
 
     static func build(store: Store, zones: [Zone]) -> (scene: SCNScene, camera: SCNNode) {
@@ -107,10 +133,23 @@ enum WarehouseScene {
             zn.position = v(z.x * cm, 0, z.y * cm)
             let W = z.w * cm, D = z.d * cm
             zn.addChildNode(node(box(W, 0.01, D, UIColor(white: 0.96, alpha: 1)), at: v(W / 2, -0.005, D / 2)))
-            zn.addChildNode(node(box(W, wallH, t, wallColor, transparency: 0.18), at: v(W / 2, wallH / 2, 0)))
-            zn.addChildNode(node(box(W, wallH, t, wallColor, transparency: 0.18), at: v(W / 2, wallH / 2, D)))
-            zn.addChildNode(node(box(t, wallH, D, wallColor, transparency: 0.18), at: v(0, wallH / 2, D / 2)))
-            zn.addChildNode(node(box(t, wallH, D, wallColor, transparency: 0.18), at: v(W, wallH / 2, D / 2)))
+            if z.walls.isEmpty {
+                zn.addChildNode(node(box(W, wallH, t, wallColor, transparency: 0.18), at: v(W / 2, wallH / 2, 0)))
+                zn.addChildNode(node(box(W, wallH, t, wallColor, transparency: 0.18), at: v(W / 2, wallH / 2, D)))
+                zn.addChildNode(node(box(t, wallH, D, wallColor, transparency: 0.18), at: v(0, wallH / 2, D / 2)))
+                zn.addChildNode(node(box(t, wallH, D, wallColor, transparency: 0.18), at: v(W, wallH / 2, D / 2)))
+            } else {
+                for w in z.walls {
+                    zn.addChildNode(segmentNode(x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2, height: max(w.h, 1), bottom: 0,
+                                                thickness: t, color: wallColor, transparency: 0.18))
+                }
+            }
+            for o in z.openings {
+                let color = o.type == "door" ? UIColor.systemOrange : o.type == "window" ? UIColor.systemCyan : UIColor.systemPurple
+                zn.addChildNode(segmentNode(x1: o.x1, y1: o.y1, x2: o.x2, y2: o.y2, height: max(o.h, 1), bottom: o.z0,
+                                            thickness: t * 1.6, color: color, transparency: 0.5))
+            }
+            for f in store.furniture(in: z.id) { zn.addChildNode(furnitureNode(f)) }
             let name = label(z.name, size: 0.22)
             name.position = v(W / 2, wallH + 0.25, D / 2)
             zn.addChildNode(name)
