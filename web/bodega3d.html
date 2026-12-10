@@ -152,6 +152,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 let S = load() || seed();
 S.moves ??= [];
+S.furniture ??= [];
 const ui = { tab: 'zones', view: '2d', sel: null, hl: null, up: null, uq: 1, uu: 'box', sugOn: false, ur: null, ul: 0, q: '',
   mode: 'in', sq: 1, lbKind: 'locs', lbRack: '', lbFmt: 'a4' };
 const scan = { loc: null, pending: null, msg: null };
@@ -171,7 +172,9 @@ function seed() {
   return {
     zones: [
       { id: z1, name: 'Sala principal', x: 0, y: 0, w: 700, d: 500 },
-      { id: z2, name: 'Pieza 2', x: 700, y: 0, w: 450, d: 500 },
+      { id: z2, name: 'Pieza 2', x: 700, y: 0, w: 450, d: 500,
+        walls: [{ x1: 0, y1: 0, x2: 450, y2: 0, h: 250 }, { x1: 450, y1: 0, x2: 440, y2: 500, h: 250 }, { x1: 440, y1: 500, x2: 0, y2: 500, h: 250 }, { x1: 0, y1: 500, x2: 0, y2: 0, h: 250 }],
+        openings: [{ type: 'door', x1: 0, y1: 380, x2: 0, y2: 465, h: 205, z0: 0 }, { type: 'window', x1: 150, y1: 0, x2: 300, y2: 0, h: 110, z0: 95 }] },
       { id: z3, name: 'Pasillo / despacho', x: 0, y: 500, w: 1150, d: 250 },
     ],
     racks: [
@@ -199,6 +202,10 @@ function seed() {
     ],
     bg: null,
     moves: [],
+    furniture: [
+      { id: uid(), zoneId: z1, kind: 'Escritorio', x: 450, y: 250, w: 140, d: 70, h: 75, rot: 8 },
+      { id: uid(), zoneId: z2, kind: 'Refrigerador', x: 300, y: 400, w: 70, d: 70, h: 180, rot: 0 },
+    ],
   };
 }
 
@@ -209,7 +216,11 @@ const prod = id => S.products.find(p => p.id === id);
 const levelHeights = r => String(r.levels).split(/[,;\s]+/).map(Number).filter(n => n > 0);
 const rackHeight = r => levelHeights(r).reduce((a, b) => a + b, 0) + (levelHeights(r).length + 1) * r.shelfT;
 const levelBase = (r, li) => levelHeights(r).slice(0, li).reduce((a, h) => a + h + r.shelfT, 0) + r.shelfT;
-const foot = r => (Number(r.rot) === 90 ? [r.d, r.w] : [r.w, r.d]);   // [ancho en X, largo en Y] en el plano
+// Ángulo real: (x, y) es la esquina de la huella nominal (girada 0° o 90° según el ángulo más cercano)
+// y el objeto se gira además el resto alrededor de su centro. Igual que en la app del iPhone.
+const isRotR = r => Math.abs(Math.sin((Number(r.rot) || 0) * Math.PI / 180)) > .707;
+const foot = r => (isRotR(r) ? [r.d, r.w] : [r.w, r.d]);   // [ancho en X, largo en Y] en el plano
+const residual = r => { let a = ((Number(r.rot) || 0) - (isRotR(r) ? 90 : 0)) % 360; if (a > 180) a -= 360; if (a <= -180) a += 360; return a; };
 const gpos = r => { const z = zone(r.zoneId) || { x: 0, y: 0 }; return [z.x + r.x, z.y + r.y]; };
 const locCode = (r, li) => `${r.code}-N${li + 1}`;
 
@@ -268,6 +279,10 @@ function problems() {
     const a = S.racks[i], b = S.racks[j]; const [ax, ay] = gpos(a), [bx, by] = gpos(b); const [aw, ad] = foot(a), [bw, bd] = foot(b);
     if (ax < bx + bw && bx < ax + aw && ay < by + bd && by < ay + ad) { add(a.id, `choca con ${b.code}`); add(b.id, `choca con ${a.code}`); }
   }
+  for (const a of S.racks) for (const f of S.furniture) {
+    const [ax, ay] = gpos(a), [bx, by] = gpos(f); const [aw, ad] = foot(a), [bw, bd] = foot(f);
+    if (ax < bx + bw && bx < ax + aw && ay < by + bd && by < ay + ad) add(a.id, `choca con ${f.kind || 'mueble'}`);
+  }
   return bad;
 }
 
@@ -280,7 +295,7 @@ const ENT = {
     help: 'Cada pieza de la casona es una zona rectangular. X/Y es la esquina superior izquierda en el plano general (X → derecha, Y → abajo). Si una pieza no es rectangular, divídela en 2 zonas.',
     fields: [{ k: 'name', label: 'Nombre', wide: 1 }, { k: 'x', label: 'Posición X (cm)', num: 1 }, { k: 'y', label: 'Posición Y (cm)', num: 1 }, { k: 'w', label: 'Ancho X (cm)', num: 1 }, { k: 'd', label: 'Largo Y (cm)', num: 1 }],
     blank: () => ({ name: 'Nueva zona', x: 0, y: (S.zones.reduce((m, z) => Math.max(m, z.y + z.d), 0)), w: 400, d: 300 }),
-    row: z => `<b>${esc(z.name)}</b><small>${z.w} × ${z.d} cm · ${(z.w * z.d / 1e4).toFixed(1)} m² · ${S.racks.filter(r => r.zoneId === z.id).length} racks</small>`,
+    row: z => `<b>${esc(z.name)}</b><small>${z.w} × ${z.d} cm · ${(z.w * z.d / 1e4).toFixed(1)} m² · ${S.racks.filter(r => r.zoneId === z.id).length} racks · ${S.furniture.filter(f => f.zoneId === z.id).length} muebles${z.walls?.length ? ' · forma escaneada' : ''}</small>`,
   },
   racks: {
     title: 'Racks / estanterías',
@@ -291,7 +306,7 @@ const ENT = {
       { k: 'w', label: 'Ancho / frente (cm)', num: 1 }, { k: 'd', label: 'Profundidad (cm)', num: 1 },
       { k: 'levels', label: 'Altura libre de cada nivel, de abajo hacia arriba (cm, separadas por coma)', wide: 1 },
       { k: 'shelfT', label: 'Grosor bandeja (cm)', num: 1 }, { k: 'kg', label: 'Carga máx. por nivel (kg, 0 = sin límite)', num: 1 },
-      { k: 'rot', label: 'Orientación', num: 1, opts: [[0, 'Frente horizontal'], [90, 'Girado 90°']] },
+      { k: 'rot', label: 'Ángulo (°) · 0 = frente horizontal, 90 = girado', num: 1 },
     ],
     blank: () => ({ code: `R${String(S.racks.length + 1).padStart(2, '0')}`, zoneId: S.zones[0]?.id, x: 0, y: 0, w: 200, d: 60, levels: '40,40,40,40', shelfT: 3, kg: 150, rot: 0 }),
     row: r => {
@@ -364,6 +379,7 @@ function deleteEntity() {
     if (!confirm(`¿Eliminar la zona${rs.length ? ` y sus ${rs.length} racks (con su inventario)` : ''}?`)) return;
     const rids = new Set(rs.map(r => r.id));
     S.racks = S.racks.filter(r => !rids.has(r.id)); S.placements = S.placements.filter(x => !rids.has(x.rackId));
+    S.furniture = S.furniture.filter(f => f.zoneId !== id);
   } else if (kind === 'racks') {
     if (!confirm('¿Eliminar el rack y las ubicaciones que tiene?')) return;
     S.placements = S.placements.filter(x => x.rackId !== id); if (ui.sel === id) ui.sel = null;
@@ -681,15 +697,27 @@ function render2D() {
   <rect x="${b.x0 - pad}" y="${b.y0 - pad}" width="${W + 2 * pad}" height="${H + 2 * pad}" fill="url(#g1)"/>`;
   if (S.bg?.src) h += `<image href="${S.bg.src}" x="${S.bg.x}" y="${S.bg.y}" width="${S.bg.w}" height="${S.bg.w * S.bg.ratio}" opacity="${S.bg.op}" preserveAspectRatio="none"/>`;
   for (const z of S.zones) {
-    h += `<rect x="${z.x}" y="${z.y}" width="${z.w}" height="${z.d}" fill="rgba(255,255,255,${S.bg?.src ? .25 : .8})" stroke="#64748b" stroke-width="2.5" vector-effect="non-scaling-stroke"/>
+    const shaped = z.walls?.length > 0;
+    h += `<rect x="${z.x}" y="${z.y}" width="${z.w}" height="${z.d}" fill="rgba(255,255,255,${S.bg?.src ? .25 : .8})" stroke="${shaped ? '#cbd2da' : '#64748b'}" stroke-width="${shaped ? 1 : 2.5}" ${shaped ? 'stroke-dasharray="4 4"' : ''} vector-effect="non-scaling-stroke"/>
     <text x="${z.x + 8}" y="${z.y + z.d - 8}" font-size="${fs}" fill="#64748b">${esc(z.name)} · ${z.w}×${z.d}</text>`;
+    for (const w of z.walls || []) h += `<line x1="${z.x + w.x1}" y1="${z.y + w.y1}" x2="${z.x + w.x2}" y2="${z.y + w.y2}" stroke="#475569" stroke-width="3.5" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
+    for (const o of z.openings || []) {
+      const col = o.type === 'door' ? '#f08c00' : o.type === 'window' ? '#22b8cf' : '#9775fa';
+      h += `<line x1="${z.x + o.x1}" y1="${z.y + o.y1}" x2="${z.x + o.x2}" y2="${z.y + o.y2}" stroke="${col}" stroke-width="6" ${o.type === 'opening' ? 'stroke-dasharray="5 3"' : ''} vector-effect="non-scaling-stroke"><title>${o.type === 'door' ? 'Puerta' : o.type === 'window' ? 'Ventana' : 'Vano'} ${Math.round(Math.hypot(o.x2 - o.x1, o.y2 - o.y1))} cm</title></line>`;
+    }
+  }
+  for (const f of S.furniture) {
+    const [gx, gy] = gpos(f), [fw, fd] = foot(f), cx = gx + fw / 2, cy = gy + fd / 2;
+    h += `<g transform="rotate(${residual(f)} ${cx} ${cy})"><rect x="${gx}" y="${gy}" width="${fw}" height="${fd}" fill="rgba(100,110,125,.28)" stroke="#6b7280" stroke-width="1.2" vector-effect="non-scaling-stroke"/>
+      <text x="${cx}" y="${cy}" font-size="${Math.min(fs * .8, Math.min(fw, fd) * .35)}" text-anchor="middle" dominant-baseline="central" fill="#4b5563">${esc(f.kind || 'Mueble')}</text><title>${esc(f.kind || 'Mueble')} ${f.w}×${f.d}×${f.h} cm</title></g>`;
   }
   for (const r of S.racks) {
     const [gx, gy] = gpos(r), [fw, fd] = foot(r), occ = rackOcc(r);
     const sel = ui.sel === r.id, hl = ui.hl && S.placements.some(x => x.rackId === r.id && x.productId === ui.hl), bad = pr.has(r.id);
     const stroke = bad ? '#cf222e' : sel ? '#1f6feb' : hl ? '#e8590c' : '#374151';
-    h += `<g data-rack="${r.id}" style="cursor:move"><rect x="${gx}" y="${gy}" width="${fw}" height="${fd}" fill="${occColor(occ)}" stroke="${stroke}" stroke-width="${sel || hl || bad ? 3.5 : 1.5}" vector-effect="non-scaling-stroke" ${bad ? 'stroke-dasharray="6 3"' : ''}/>
-      <text x="${gx + fw / 2}" y="${gy + fd / 2}" font-size="${Math.min(fs * 1.1, Math.min(fw, fd) * .45)}" text-anchor="middle" dominant-baseline="central" font-weight="600" fill="#111" ${Number(r.rot) === 90 ? `transform="rotate(-90 ${gx + fw / 2} ${gy + fd / 2})"` : ''}>${esc(r.code)}</text></g>`;
+    const cx = gx + fw / 2, cy = gy + fd / 2;
+    h += `<g data-rack="${r.id}" style="cursor:move" transform="rotate(${residual(r)} ${cx} ${cy})"><rect x="${gx}" y="${gy}" width="${fw}" height="${fd}" fill="${occColor(occ)}" stroke="${stroke}" stroke-width="${sel || hl || bad ? 3.5 : 1.5}" vector-effect="non-scaling-stroke" ${bad ? 'stroke-dasharray="6 3"' : ''}/>
+      <text x="${gx + fw / 2}" y="${gy + fd / 2}" font-size="${Math.min(fs * 1.1, Math.min(fw, fd) * .45)}" text-anchor="middle" dominant-baseline="central" font-weight="600" fill="#111" ${isRotR(r) ? `transform="rotate(-90 ${cx} ${cy})"` : ''}>${esc(r.code)}</text></g>`;
   }
   const sx = b.x0, sy = b.y1 + pad * .55;
   h += `<line x1="${sx}" y1="${sy}" x2="${sx + 100}" y2="${sy}" stroke="#111" stroke-width="3" vector-effect="non-scaling-stroke"/><text x="${sx + 110}" y="${sy}" font-size="${fs}" dominant-baseline="central">1 m</text>`;
@@ -756,6 +784,19 @@ function label(text, size) {
   return s;
 }
 const mesh = (w, h, d, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); return m; };
+// Grupo armado en coordenadas de esquina (0…w, 0…d) → girado en su centro según el ángulo real.
+function placeGroup(g, f) {
+  const [gx, gy] = gpos(f), [fw, fd] = foot(f), holder = new THREE.Group();
+  g.position.set(-f.w / 2, 0, -f.d / 2); holder.add(g);
+  holder.position.set(gx + fw / 2, 0, gy + fd / 2); holder.rotation.y = -(Number(f.rot) || 0) * Math.PI / 180;
+  return holder;
+}
+// Panel a lo largo de un segmento del plano de la zona (muro, puerta o ventana).
+function segMesh(z, s, height, bottom, thick, mat) {
+  const dx = s.x2 - s.x1, dy = s.y2 - s.y1, len = Math.hypot(dx, dy);
+  const m = mesh(len, Math.max(height, 1), thick, mat, z.x + (s.x1 + s.x2) / 2, bottom + height / 2, z.y + (s.y1 + s.y2) / 2);
+  m.rotation.y = -Math.atan2(dy, dx); return m;
+}
 function build3D() {
   const t = ensure3D(), root = t.root;
   root.traverse(o => { o.geometry?.dispose(); if (o.material) { o.material.map?.dispose(); o.material.dispose(); } });
@@ -763,8 +804,25 @@ function build3D() {
   const floorMat = new THREE.MeshStandardMaterial({ color: 0xffffff }), wallMat = new THREE.LineBasicMaterial({ color: 0x7b8594 });
   for (const z of S.zones) {
     const f = new THREE.Mesh(new THREE.PlaneGeometry(z.w, z.d), floorMat); f.rotation.x = -Math.PI / 2; f.position.set(z.x + z.w / 2, 0, z.y + z.d / 2); root.add(f);
-    const wl = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(z.w, WALL, z.d)), wallMat); wl.position.set(z.x + z.w / 2, WALL / 2, z.y + z.d / 2); root.add(wl);
+    if (z.walls?.length) {
+      const wm = new THREE.MeshStandardMaterial({ color: 0x9aa3ae, transparent: true, opacity: .22, depthWrite: false });
+      for (const w of z.walls) root.add(segMesh(z, w, w.h || WALL, 0, 4, wm));
+    } else {
+      const wl = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(z.w, WALL, z.d)), wallMat); wl.position.set(z.x + z.w / 2, WALL / 2, z.y + z.d / 2); root.add(wl);
+    }
+    for (const o of z.openings || []) {
+      const om = new THREE.MeshStandardMaterial({ color: o.type === 'door' ? 0xf08c00 : o.type === 'window' ? 0x22b8cf : 0x9775fa, transparent: true, opacity: .55, depthWrite: false });
+      root.add(segMesh(z, o, o.h || 200, o.z0 || 0, 6, om));
+    }
     const lb = label(z.name, 28); lb.position.set(z.x + z.w / 2, WALL + 30, z.y + z.d / 2); root.add(lb);
+  }
+  for (const f of S.furniture) {
+    const z = zone(f.zoneId); if (!z) continue;
+    const g = new THREE.Group(), hh = Math.max(f.h || 0, 5);
+    g.add(mesh(f.w, hh, f.d, new THREE.MeshStandardMaterial({ color: 0x6b7280, transparent: true, opacity: .55 }), f.w / 2, hh / 2, f.d / 2));
+    root.add(placeGroup(g, f));
+    const [gx, gy] = gpos(f), [fw, fd] = foot(f);
+    const lb = label(f.kind || 'Mueble', 12); lb.position.set(gx + fw / 2, hh + 14, gy + fd / 2); root.add(lb);
   }
   for (const r of S.racks) {
     const g = new THREE.Group(); g.userData.rackId = r.id;
@@ -790,8 +848,8 @@ function build3D() {
       }
     });
     const [gx, gy] = gpos(r), [fw, fd] = foot(r);
-    if (Number(r.rot) === 90) { g.rotation.y = -Math.PI / 2; g.position.set(gx + r.d, 0, gy); } else g.position.set(gx, 0, gy);
-    root.add(g);
+    const holder = placeGroup(g, r); holder.userData.rackId = r.id;
+    root.add(holder);
     const lb = label(r.code, 18); lb.position.set(gx + fw / 2, H + 18, gy + fd / 2); root.add(lb);
   }
   if (!t.framed) { frame3D(); t.framed = true; }
@@ -885,7 +943,7 @@ document.addEventListener('click', e => {
     case 'lbprint': window.print(); break;
     case 'lbclose': $('#labels').classList.remove('open'); break;
     case 'reset': if (confirm('¿Reemplazar todo con los datos de ejemplo?')) { S = seed(); ui.sel = ui.hl = null; Object.keys(editing).forEach(k => editing[k] = null); if (T) T.framed = false; commit(); } break;
-    case 'clear': if (confirm('¿Borrar TODOS los datos? Exporta un respaldo antes.')) { S = { zones: [], racks: [], products: [], placements: [], bg: null, moves: [] }; ui.sel = ui.hl = null; Object.keys(editing).forEach(k => editing[k] = null); commit(); } break;
+    case 'clear': if (confirm('¿Borrar TODOS los datos? Exporta un respaldo antes.')) { S = { zones: [], racks: [], products: [], placements: [], bg: null, moves: [], furniture: [] }; ui.sel = ui.hl = null; Object.keys(editing).forEach(k => editing[k] = null); commit(); } break;
     case 'bgapply': Object.assign(S.bg, { w: +$('#bgw').value || S.bg.w, op: +$('#bgop').value, x: +$('#bgx').value || 0, y: +$('#bgy').value || 0 }); commit(); break;
     case 'bgdel': S.bg = null; commit(); break;
   }
@@ -907,7 +965,7 @@ document.addEventListener('change', e => {
     fr.readAsDataURL(e.target.files[0]);
   } else if (id === 'imjson' && e.target.files[0]) {
     e.target.files[0].text().then(txt => {
-      try { const d = JSON.parse(txt); if (!Array.isArray(d.zones) || !Array.isArray(d.racks)) throw 0; S = { products: [], placements: [], bg: null, moves: [], ...d }; if (T) T.framed = false; commit(); toast('Datos importados'); }
+      try { const d = JSON.parse(txt); if (!Array.isArray(d.zones) || !Array.isArray(d.racks)) throw 0; S = { products: [], placements: [], bg: null, moves: [], furniture: [], ...d }; if (T) T.framed = false; commit(); toast('Datos importados'); }
       catch { alert('Archivo no válido.'); }
     });
   }
